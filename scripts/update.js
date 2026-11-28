@@ -72,19 +72,37 @@ function simplify(m, league) {
   };
 }
 
-function buildTable(st) {
-  const by = (type) => (st.standings || []).find(s => s.type === type);
-  const tot = by('TOTAL'), home = by('HOME'), away = by('AWAY');
-  if (!tot) return null;
-  const row = (r) => (r ? { played: r.playedGames, win: r.won, draw: r.draw, lose: r.lost, goals: { for: r.goalsFor, against: r.goalsAgainst } } : null);
-  return tot.table.map(r => {
-    const h = home && home.table.find(x => x.team.id === r.team.id);
-    const a = away && away.table.find(x => x.team.id === r.team.id);
-    return {
-      rank: r.position, team: { id: r.team.id, name: r.team.shortName || r.team.name, logo: r.team.crest }, points: r.points,
-      goalsDiff: r.goalDifference, form: r.form ? r.form.replace(/,/g, '') : null, all: row(r), home: row(h), away: row(a),
-    };
-  });
+// Classement : rang/points officiels (TOTAL) ; bilans domicile/extérieur recalculés à partir
+// des résultats réels de la saison (l'offre gratuite ne fournit pas toujours les tableaux HOME/AWAY).
+function buildTable(st, finished) {
+  const tot = (st && st.standings || []).find(s => s.type === 'TOTAL');
+  const acc = new Map();
+  const blank = () => ({ played: 0, win: 0, draw: 0, lose: 0, goals: { for: 0, against: 0 } });
+  const get = (t) => { if (!acc.has(t.id)) acc.set(t.id, { team: t, all: blank(), home: blank(), away: blank() }); return acc.get(t.id); };
+  const add = (o, gf, ga) => { o.played++; o.goals.for += gf; o.goals.against += ga; if (gf > ga) o.win++; else if (gf === ga) o.draw++; else o.lose++; };
+  for (const m of finished) {
+    if (m.goals.home == null || m.goals.away == null) continue;
+    const h = get(m.home), a = get(m.away);
+    add(h.all, m.goals.home, m.goals.away); add(h.home, m.goals.home, m.goals.away);
+    add(a.all, m.goals.away, m.goals.home); add(a.away, m.goals.away, m.goals.home);
+  }
+  if (tot) {
+    return tot.table.map(r => {
+      const c = acc.get(r.team.id) || { home: blank(), away: blank() };
+      return {
+        rank: r.position, team: { id: r.team.id, name: r.team.shortName || r.team.name, logo: r.team.crest }, points: r.points,
+        goalsDiff: r.goalDifference, form: r.form ? r.form.replace(/,/g, '') : null,
+        all: { played: r.playedGames, win: r.won, draw: r.draw, lose: r.lost, goals: { for: r.goalsFor, against: r.goalsAgainst } },
+        home: c.home, away: c.away,
+      };
+    });
+  }
+  if (!acc.size) return null;
+  // Classement officiel indisponible : on le reconstruit à partir des résultats
+  return [...acc.values()].map(x => ({ ...x, team: { id: x.team.id, name: x.team.name, logo: x.team.logo }, points: x.all.win * 3 + x.all.draw,
+    goalsDiff: x.all.goals.for - x.all.goals.against, form: null }))
+    .sort((a, b) => b.points - a.points || b.goalsDiff - a.goalsDiff || b.all.goals.for - a.all.goals.for)
+    .map((r, i) => ({ ...r, rank: i + 1 }));
 }
 
 function formStats(teamId, fixtures, n) {
@@ -150,13 +168,14 @@ async function run() {
 
   for (const league of LEAGUES) {
     // 1) Matchs de la saison + classement
-    let season = null, table = null;
+    let season = null, st = null;
     try { season = await fd(`/competitions/${league.code}/matches`); } catch (e) { errors.push(`${league.name} – matchs : ${e.message}`); }
-    try { table = buildTable(await fd(`/competitions/${league.code}/standings`)); } catch (e) { errors.push(`${league.name} – classement : ${e.message}`); }
+    try { st = await fd(`/competitions/${league.code}/standings`); } catch (e) { errors.push(`${league.name} – classement : ${e.message}`); }
     if (!season) { outMatches.push(...prevList.matches.filter(m => m.leagueKey === league.key)); continue; }
 
     const all = season.matches.map(m => simplify(m, league));
     const finished = all.filter(m => m.status === 'FT').sort((a, b) => b.ts - a.ts);
+    const table = buildTable(st, finished);
     const window = all.filter(m => m.ts > now - 3 * 864e5 && m.ts < now + 14 * 864e5);
 
     // 2) Cotes : liste (h2h + totals) toutes les ODDS_LIST_HOURS h
@@ -196,7 +215,7 @@ async function run() {
       const rows = { home: table && table.find(r => r.team.id === f.home.id), away: table && table.find(r => r.team.id === f.away.id) };
       const errs = {};
       let pred = null, matrix = null;
-      if (table && table.every(r => r.home && r.away)) {
+      if (table) {
         const lam = model.computeLambdas({ table, homeId: f.home.id, awayId: f.away.id,
           homeForm: { n: form.home10.n, gf: form.home10.gf, ga: form.home10.ga }, awayForm: { n: form.away10.n, gf: form.away10.gf, ga: form.away10.ga } });
         if (lam.error) errs.model = lam.error;

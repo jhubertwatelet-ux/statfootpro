@@ -106,9 +106,10 @@ function drawHome() {
   const today = dayKey(Date.now());
   const days = [...new Set(d.matches.map(m => dayKey(m.date)))].filter(k => k >= today).sort();
   const isFav = (m) => prefs.favMatches.includes(m.id) || prefs.favTeams.includes(m.home.id) || prefs.favTeams.includes(m.away.id);
+  const anyWx = d.matches.some(m => m.hasWinamax); // sans cotes, on montre tous les matchs
   const q = state.q.trim().toLowerCase();
   let list = d.matches.filter(m => {
-    if (state.winamaxOnly && !m.hasWinamax && !LIVE.includes(m.status)) return false;
+    if (state.winamaxOnly && anyWx && !m.hasWinamax && !LIVE.includes(m.status)) return false;
     if (state.league !== 'all' && m.leagueKey !== state.league) return false;
     if (state.day === 'fav') return isFav(m);
     if (state.day !== 'all' && dayKey(m.date) !== state.day) return false;
