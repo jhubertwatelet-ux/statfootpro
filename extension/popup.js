@@ -1,4 +1,4 @@
-const DEFAULT_URL = ''; // rempli automatiquement si connu
+const DEFAULT_URL = 'https://jhubertwatelet-ux.github.io/statfootpro/';
 const $ = (s) => document.querySelector(s);
 chrome.storage.sync.get({ url: DEFAULT_URL }, ({ url }) => { $('#url').value = url; });
 $('#save').onclick = () => chrome.storage.sync.set({ url: $('#url').value.trim() }, () => { $('#save').textContent = 'Enregistré ✓'; });

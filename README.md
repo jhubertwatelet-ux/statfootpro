@@ -17,7 +17,7 @@ App web installable (téléphone) + extension Chrome (ordinateur). **0 € par m
    - `ODDS_API_KEY`
 3. Dans *Settings → Pages*, choisis **Source : GitHub Actions**.
 4. Dans l'onglet *Actions*, ouvre « Mise à jour et publication », puis clique sur **Run workflow**.
-5. L'app est en ligne sur `https://<ton-pseudo>.github.io/<nom-du-dépôt>/`.
+5. L'app est en ligne sur **https://jhubertwatelet-ux.github.io/statfootpro/**.
 
 ## Installer
 - **iPhone** : ouvre l'adresse dans Safari, puis *Partager → Sur l'écran d'accueil*.
