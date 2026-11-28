@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0f14">
+<meta name="robots" content="noindex, nofollow">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="PronoFoot">
+<title>PronoFoot</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header id="top">
+  <button id="back" class="icon-btn" aria-label="Retour" hidden>‹</button>
+  <h1 id="title">PronoFoot</h1>
+  <button id="refresh" class="icon-btn" aria-label="Actualiser">↻</button>
+</header>
+<main id="view" aria-live="polite"></main>
+<nav id="tabs">
+  <a href="#/" data-tab="home"><span>⚽</span>Matchs</a>
+  <a href="#/bets" data-tab="bets"><span>🧾</span>Mes paris</a>
+  <a href="#/history" data-tab="history"><span>📈</span>Modèle</a>
+  <a href="#/settings" data-tab="settings"><span>⚙️</span>Réglages</a>
+</nav>
+<div id="sheet" hidden></div>
+<div id="toast" hidden></div>
+<script src="app.js"></script>
+</body>
+</html>

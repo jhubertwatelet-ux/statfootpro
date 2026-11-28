@@ -1,0 +1,44 @@
+name: Mise à jour et publication
+on:
+  schedule:
+    - cron: '17 */2 * * *'   # toutes les 2 heures
+  workflow_dispatch: {}       # bouton « Run workflow » pour lancer à la main
+  push:
+    branches: [main]
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+concurrency:
+  group: update-data
+  cancel-in-progress: false
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Récupérer les données
+        env:
+          FOOTBALL_DATA_KEY: ${{ secrets.FOOTBALL_DATA_KEY }}
+          ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
+          LEAGUES: ${{ vars.LEAGUES || 'FL1' }}
+        run: node scripts/update.js
+      - name: Sauvegarder les données dans le dépôt
+        run: |
+          git config user.name "pronofoot-bot"
+          git config user.email "pronofoot-bot@users.noreply.github.com"
+          git add docs/data
+          git diff --cached --quiet || (git commit -m "Données $(date -u +'%Y-%m-%d %H:%M') UTC" && git pull --rebase && git push)
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: docs
+      - id: deploy
+        uses: actions/deploy-pages@v4

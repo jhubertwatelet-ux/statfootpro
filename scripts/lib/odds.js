@@ -54,7 +54,8 @@ function matchEvents(fixtures, events) {
     for (const e of events) {
       const et = new Date(e.commence_time).getTime();
       if (Math.abs(et - ft) > 3 * 3600e3) continue;
-      const s = sim(f.home.name, e.home_team) + sim(f.away.name, e.away_team);
+      const best = (t, n) => Math.max(sim(t.name, n), t.short ? sim(t.short, n) : 0);
+      const s = best(f.home, e.home_team) + best(f.away, e.away_team);
       if (s >= 1.0) candidates.push({ f, e, s });
     }
   }
