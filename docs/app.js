@@ -1,49 +1,50 @@
 'use strict';
-/* PronoFoot — interface (JS natif, sans dépendance) */
+/* PronoFoot — interface (version gratuite, données statiques mises à jour par GitHub Actions) */
 
 const $ = (s, r = document) => r.querySelector(s);
 const view = $('#view');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const TZ = 'Europe/Paris';
-const fmtTime = (d) => new Intl.DateTimeFormat('fr-FR', { timeZone: TZ, hour: '2-digit', minute: '2-digit' }).format(new Date(d));
-const fmtDay = (d) => new Intl.DateTimeFormat('fr-FR', { timeZone: TZ, weekday: 'long', day: 'numeric', month: 'long' }).format(new Date(d));
-const fmtShort = (d) => new Intl.DateTimeFormat('fr-FR', { timeZone: TZ, day: '2-digit', month: '2-digit', year: '2-digit' }).format(new Date(d));
-const fmtDT = (d) => new Intl.DateTimeFormat('fr-FR', { timeZone: TZ, day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).format(new Date(d));
+const F = (o) => new Intl.DateTimeFormat('fr-FR', { timeZone: TZ, ...o });
+const fmtTime = (d) => F({ hour: '2-digit', minute: '2-digit' }).format(new Date(d));
+const fmtDay = (d) => F({ weekday: 'long', day: 'numeric', month: 'long' }).format(new Date(d));
+const fmtShort = (d) => F({ day: '2-digit', month: '2-digit', year: '2-digit' }).format(new Date(d));
+const fmtDT = (d) => F({ day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).format(new Date(d));
 const dayKey = (d) => new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(d));
-const pct = (x, d = 0) => (x == null ? 'indisponible' : (x * 100).toFixed(d).replace('.', ',') + ' %');
+const pct = (x, d = 0) => (x == null ? '–' : (x * 100).toFixed(d).replace('.', ',') + ' %');
 const odd = (x) => (x == null ? '–' : x.toFixed(2).replace('.', ','));
 const eur = (x) => (x == null ? '–' : new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' }).format(x));
-const NA = '<span class="muted">indisponible</span>';
+const pts = (e) => (e == null ? '' : (e > 0 ? '+' : '') + (e * 100).toFixed(1).replace('.', ',') + ' pts');
 const LIVE = ['LIVE', 'HT'];
-const DONE = ['FT', 'AET', 'PEN'];
+const DONE = ['FT'];
+const logo = (u, cls = 'lg') => (u ? `<img class="${cls}" src="${esc(u)}" alt="" loading="lazy">` : `<span class="${cls}"></span>`);
 
-let prefs = { favTeams: [], favMatches: [], alerts: {}, monthlyLimit: 0, autoAlertFavTeams: true };
-const state = { day: 'all', league: 'all', q: '', winamaxOnly: true, matchTab: 'resume', formN: 5 };
-try { Object.assign(state, JSON.parse(localStorage.getItem('pf-ui') || '{}')); } catch {}
-const saveUi = () => { try { localStorage.setItem('pf-ui', JSON.stringify({ league: state.league, winamaxOnly: state.winamaxOnly, formN: state.formN })); } catch {} };
+let prefs = { favTeams: [], favMatches: [], monthlyLimit: 0, favTeamNames: {} };
+const state = { day: 'all', league: 'all', q: '', winamaxOnly: true, matchTab: 'essentiel', formN: 5 };
+const LS = {
+  get(k, d) { try { const v = localStorage.getItem('pf-' + k); return v ? JSON.parse(v) : d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem('pf-' + k, JSON.stringify(v)); } catch { toast('Stockage local indisponible'); } },
+};
+Object.assign(state, LS.get('ui', {}));
+const saveUi = () => LS.set('ui', { league: state.league, winamaxOnly: state.winamaxOnly, formN: state.formN });
 
 let timers = [];
 const clearTimers = () => { timers.forEach(t => clearInterval(t)); timers = []; };
-
 function toast(msg, ms = 2600) {
   const t = $('#toast'); t.textContent = msg; t.hidden = false;
   clearTimeout(toast._t); toast._t = setTimeout(() => { t.hidden = true; }, ms);
 }
 
-const LS = {
-  get(k, d) { try { const v = localStorage.getItem('pf-' + k); return v ? JSON.parse(v) : d; } catch { return d; } },
-  set(k, v) { try { localStorage.setItem('pf-' + k, JSON.stringify(v)); } catch { toast('Stockage local indisponible'); } },
-};
 async function getData(path, force) {
   const r = await fetch('data/' + path + (force ? '?t=' + Date.now() : ''), { cache: force ? 'no-store' : 'no-cache' });
   if (r.status === 404) throw new Error('Données indisponibles (pas encore générées par la mise à jour automatique)');
   if (!r.ok) throw new Error('Données indisponibles (erreur ' + r.status + ')');
   return r.json();
 }
-async function loadPrefs() { prefs = { ...prefs, ...LS.get('prefs', {}) }; }
-async function savePrefs(patch) { Object.assign(prefs, patch); LS.set('prefs', prefs); }
+function loadPrefs() { prefs = { ...prefs, ...LS.get('prefs', {}) }; }
+function savePrefs(patch) { Object.assign(prefs, patch); LS.set('prefs', prefs); }
 
-// Journal des paris (stocké sur cet appareil)
+// ---------- Journal (stocké sur l'appareil) ----------
 const getBets = () => LS.get('bets', []);
 const saveBets = (b) => LS.set('bets', b);
 function betPL(b) { if (b.status === 'won') return b.stake * (b.odds - 1); if (b.status === 'lost') return -b.stake; if (b.status === 'cashout') return (+b.payout || 0) - b.stake; return 0; }
@@ -62,6 +63,7 @@ function betsSummary() {
     months, monthStaked, limit, alert: limit ? (monthStaked >= limit ? 'depasse' : monthStaked >= 0.8 * limit ? 'proche' : null) : null };
 }
 
+// ---------- Navigation ----------
 function setHeader(title, back) {
   $('#title').textContent = title;
   $('#back').hidden = !back;
@@ -71,20 +73,17 @@ const currentTab = () => { const h = location.hash; if (h.startsWith('#/bets')) 
 $('#back').onclick = () => (history.length > 1 ? history.back() : (location.hash = '#/'));
 $('#refresh').onclick = () => route(true);
 
-// ---------- Routeur ----------
 async function route(force) {
   clearTimers();
   const h = location.hash || '#/';
-  const m = h.match(/^#\/match\/(\d+)/);
+  const m = h.match(/^#\/match\/([\w-]+)/);
   try {
-    if (m) await renderMatch(+m[1]);
-    else if (h.startsWith('#/bets')) await renderBets();
+    if (m) await renderMatch(m[1]);
+    else if (h.startsWith('#/bets')) renderBets();
     else if (h.startsWith('#/history')) await renderHistory();
     else if (h.startsWith('#/settings')) await renderSettings();
     else await renderHome(force);
-  } catch (e) {
-    view.innerHTML = `<div class="notice bad">${esc(e.message)}</div>`;
-  }
+  } catch (e) { view.innerHTML = `<div class="notice bad">${esc(e.message)}</div>`; }
   $('#refresh').classList.remove('spin');
 }
 window.addEventListener('hashchange', () => { window.scrollTo(0, 0); route(); });
@@ -103,62 +102,67 @@ async function renderHome(force) {
 
 function drawHome() {
   const d = homeData;
-  const today = dayKey(Date.now());
-  const days = [...new Set(d.matches.map(m => dayKey(m.date)))].filter(k => k >= today).sort();
-  const isFav = (m) => prefs.favMatches.includes(m.id) || prefs.favTeams.includes(m.home.id) || prefs.favTeams.includes(m.away.id);
-  const anyWx = d.matches.some(m => m.hasWinamax); // sans cotes, on montre tous les matchs
+  const today = dayKey(Date.now()), tomorrow = dayKey(Date.now() + 864e5);
+  const anyWx = d.matches.some(m => m.hasWinamax);
+  const isFav = (m) => prefs.favTeams.includes(String(m.home.id)) || prefs.favTeams.includes(String(m.away.id));
+  const days = [...new Set(d.matches.map(m => dayKey(m.date)))].filter(k => k >= today).sort().slice(0, 7);
   const q = state.q.trim().toLowerCase();
-  let list = d.matches.filter(m => {
+  const list = d.matches.filter(m => {
     if (state.winamaxOnly && anyWx && !m.hasWinamax && !LIVE.includes(m.status)) return false;
     if (state.league !== 'all' && m.leagueKey !== state.league) return false;
-    if (state.day === 'fav') return isFav(m);
-    if (state.day !== 'all' && dayKey(m.date) !== state.day) return false;
-    if (state.day === 'all' && dayKey(m.date) < today) return false;
-    return true;
+    if (q && !(m.home.name + ' ' + m.away.name).toLowerCase().includes(q)) return false;
+    if (state.day === 'fav') return isFav(m) && dayKey(m.date) >= today;
+    if (state.day === 'all') return dayKey(m.date) >= today || LIVE.includes(m.status);
+    return dayKey(m.date) === state.day;
   });
-  if (q) list = list.filter(m => (m.home.name + ' ' + m.away.name + ' ' + m.leagueName).toLowerCase().includes(q));
+  const dayLabel = (k) => (k === today ? "Aujourd'hui" : k === tomorrow ? 'Demain' : F({ weekday: 'short', day: 'numeric' }).format(new Date(k + 'T12:00:00Z')));
+  const chip = (attr, k, l, on) => `<button class="chip ${on ? 'on' : ''}" data-${attr}="${esc(k)}">${esc(l)}</button>`;
 
-  const dayLabel = (k) => (k === today ? "Aujourd'hui" : k === dayKey(Date.now() + 864e5) ? 'Demain' : new Intl.DateTimeFormat('fr-FR', { timeZone: TZ, weekday: 'short', day: 'numeric' }).format(new Date(k + 'T12:00:00Z')));
-  let html = '';
-  for (const e of d.errors || []) html += `<div class="notice bad">${esc(e)}</div>`;
-  html += `<input class="search" type="search" placeholder="Rechercher une équipe…" value="${esc(state.q)}" id="q">`;
-  html += `<div class="chips">${[['all', 'À venir'], ['fav', '★ Favoris'], ...days.map(k => [k, dayLabel(k)])].map(([k, l]) => `<button class="chip ${state.day === k ? 'on' : ''}" data-day="${k}">${esc(l)}</button>`).join('')}</div>`;
-  if (d.leagues.length > 1) html += `<div class="chips">${[['all', 'Toutes'], ...d.leagues.map(l => [l.key, l.name])].map(([k, l]) => `<button class="chip ${state.league === k ? 'on' : ''}" data-league="${k}">${esc(l)}</button>`).join('')}</div>`;
-  html += `<div class="chips"><button class="chip ${state.winamaxOnly ? 'on' : ''}" id="wx">Cotés sur Winamax</button><span class="muted small" style="align-self:center">${d.updatedAt ? 'Mis à jour : ' + fmtDT(d.updatedAt) : ''}</span></div>`;
+  let h = '';
+  if (d.errors && d.errors.length) h += `<details class="notice bad small"><summary>${d.errors.length} source(s) en erreur</summary>${d.errors.map(e => `<div>${esc(e)}</div>`).join('')}</details>`;
+  h += `<div class="filters">
+    <input class="search" type="search" placeholder="Rechercher une équipe" value="${esc(state.q)}" id="q">
+    <div class="chips">${chip('day', 'all', 'Tous', state.day === 'all')}${chip('day', 'fav', '★', state.day === 'fav')}${days.map(k => chip('day', k, dayLabel(k), state.day === k)).join('')}</div>
+    <div class="chips">${chip('league', 'all', 'Toutes', state.league === 'all')}${d.leagues.map(l => chip('league', l.key, l.short || l.name, state.league === l.key)).join('')}</div>
+  </div>`;
+  if (!list.length) h += `<div class="empty">Aucun match pour ce filtre.</div>`;
 
-  if (!list.length) html += `<div class="empty">Aucun match${state.winamaxOnly ? ' coté sur Winamax' : ''} pour ce filtre.</div>`;
-  let lastDay = '';
+  let lastDay = '', lastLeague = '';
   for (const m of list) {
     const dk = dayKey(m.date);
-    if (dk !== lastDay) { html += `<div class="day">${esc(fmtDay(m.date))}</div>`; lastDay = dk; }
-    html += matchCard(m, isFav(m));
+    if (dk !== lastDay) { h += `<div class="day">${esc(dk === today ? "Aujourd'hui" : dk === tomorrow ? 'Demain' : fmtDay(m.date))}</div>`; lastDay = dk; lastLeague = ''; }
+    if (m.leagueKey !== lastLeague) { h += `<div class="league">${esc(m.leagueName)}</div>`; lastLeague = m.leagueKey; }
+    h += matchRow(m, isFav(m));
   }
-  view.innerHTML = html;
+  h += `<label class="toggle-line"><input type="checkbox" id="wx" ${state.winamaxOnly ? 'checked' : ''}> Seulement les matchs cotés sur Winamax</label>`;
+  if (d.updatedAt) h += `<p class="foot">Mis à jour ${fmtDT(d.updatedAt)}</p>`;
+  view.innerHTML = h;
+
   $('#q').oninput = (e) => { state.q = e.target.value; clearTimeout(drawHome._t); drawHome._t = setTimeout(() => { drawHome(); const i = $('#q'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }, 250); };
   view.querySelectorAll('[data-day]').forEach(b => b.onclick = () => { state.day = b.dataset.day; drawHome(); });
   view.querySelectorAll('[data-league]').forEach(b => b.onclick = () => { state.league = b.dataset.league; saveUi(); drawHome(); });
-  $('#wx').onclick = () => { state.winamaxOnly = !state.winamaxOnly; saveUi(); drawHome(); };
-  view.querySelectorAll('.star[data-fav]').forEach(b => b.onclick = (e) => {
-    e.preventDefault(); e.stopPropagation();
-    const id = +b.dataset.fav;
-    const fm = prefs.favMatches.includes(id) ? prefs.favMatches.filter(x => x !== id) : [...prefs.favMatches, id];
-    savePrefs({ favMatches: fm }).then(drawHome);
-  });
+  $('#wx').onchange = (e) => { state.winamaxOnly = e.target.checked; saveUi(); drawHome(); };
 }
 
-function matchCard(m, fav) {
+function matchRow(m, fav) {
   const live = LIVE.includes(m.status), done = DONE.includes(m.status);
-  const time = live ? `<span class="live">● En cours</span>` : done ? 'Terminé' : m.status === 'PST' ? 'Reporté' : fmtTime(m.date);
+  const time = live ? '<span class="live">EN COURS</span>' : done ? '<span class="muted">Terminé</span>' : m.status === 'PST' ? '<span class="muted">Reporté</span>' : fmtTime(m.date);
   const o = m.odds;
-  const cell = (x, l) => `<div class="odd"><small>${l}</small><b class="num">${x && x.winamax ? odd(x.winamax) : '–'}</b><small>${x && x.market != null ? pct(x.market) : ''}</small></div>`;
-  const href = m.id ? `#/match/${m.id}` : '#/';
-  const sc = (side) => (live || done) && m.goals ? `<span class="sc num">${m.goals[side] ?? ''}</span>` : '';
-  return `<a class="match" href="${href}">
-    <div class="meta"><span>${time} · ${esc(m.leagueName)}${m.round ? ' · ' + esc(m.round.replace('Journée ', 'J')) : ''}</span>
-    ${m.id ? `<button class="star ${fav ? 'on' : ''}" data-fav="${m.id}" aria-label="Favori">★</button>` : ''}</div>
-    <div class="team">${m.home.logo ? `<img src="${esc(m.home.logo)}" alt="" loading="lazy">` : ''}<span>${esc(m.home.name)}</span><span class="muted small">dom.</span>${sc('home')}</div>
-    <div class="team">${m.away.logo ? `<img src="${esc(m.away.logo)}" alt="" loading="lazy">` : ''}<span>${esc(m.away.name)}</span><span class="muted small">ext.</span>${sc('away')}</div>
-    ${o ? `<div class="odds3">${cell(o.home, '1')}${cell(o.draw, 'N')}${cell(o.away, '2')}</div><div class="muted small" style="margin-top:4px">Cotes Winamax · % = marché sans marge (moyenne bookmakers)</div>` : '<div class="muted small" style="margin-top:6px">Cotes indisponibles</div>'}
+  const sc = (s) => ((live || done) && m.goals && m.goals[s] != null ? `<b class="sc">${m.goals[s]}</b>` : '');
+  const cell = (x, l) => `<span class="o"><small>${l}</small>${x && x.winamax ? odd(x.winamax) : '–'}</span>`;
+  const tags = [];
+  if (m.value) tags.push('<span class="tag val">Value</span>');
+  if (m.alerts) tags.push(`<span class="tag warn">⚠ ${m.alerts}</span>`);
+  if (m.lineups) tags.push('<span class="tag ok">Compos</span>');
+  if (fav) tags.push('<span class="tag fav">★</span>');
+  return `<a class="mrow" href="#/match/${m.id}">
+    <div class="mtime">${time}</div>
+    <div class="mteams">
+      <div class="tm">${logo(m.home.logo, 'lg-s')}<span>${esc(m.home.name)}</span>${sc('home')}</div>
+      <div class="tm">${logo(m.away.logo, 'lg-s')}<span>${esc(m.away.name)}</span>${sc('away')}</div>
+      ${tags.length ? `<div class="tags">${tags.join('')}</div>` : ''}
+    </div>
+    ${o && !done ? `<div class="modds">${cell(o.home, '1')}${cell(o.draw, 'N')}${cell(o.away, '2')}</div>` : ''}
   </a>`;
 }
 
@@ -166,312 +170,306 @@ function matchCard(m, fav) {
 let matchData = null;
 async function renderMatch(id) {
   setHeader('Match', true);
-  view.innerHTML = '<div class="skeleton" style="height:140px"></div>' + '<div class="skeleton"></div>'.repeat(3);
+  view.innerHTML = '<div class="skeleton" style="height:150px"></div>' + '<div class="skeleton"></div>'.repeat(3);
   $('#refresh').classList.add('spin');
   matchData = await getData(`match/${id}.json`, true);
   drawMatch();
 }
 
-const TABS = [['resume', 'Résumé'], ['cotes', 'Cotes & prédictions'], ['compos', 'Compos'], ['absents', 'Absents'], ['forme', 'Forme'], ['h2h', 'Face-à-face'], ['classement', 'Classement']];
+const TABS = [['essentiel', 'Essentiel'], ['paris', 'Paris'], ['compos', 'Compos'], ['stats', 'Stats']];
 
 function drawMatch() {
   clearTimers();
   const d = matchData, f = d.fixture;
-  setHeader(`${f.home.name} – ${f.away.name}`, true);
+  setHeader(f.leagueName, true);
   const live = LIVE.includes(f.status), done = DONE.includes(f.status);
-  const favT = (t) => prefs.favTeams.includes(t.id);
-  let html = `<div class="card hero">
-    <div class="muted small">${esc(f.leagueName)} · ${esc(f.round || '')}</div>
-    <div class="teams" style="margin-top:10px">
-      <div><img src="${esc(f.home.logo)}" alt=""><div class="tn">${esc(f.home.name)}</div><button class="star ${favT(f.home) ? 'on' : ''}" data-team="${f.home.id}" data-name="${esc(f.home.name)}">★</button></div>
-      <div>${live || done ? `<div class="score num">${f.goals.home ?? ''} – ${f.goals.away ?? ''}</div><div class="${live ? 'live' : 'muted'} small">${live ? '● En cours' : DONE.includes(f.status) ? 'Terminé' : esc(f.status)}</div>` : `<div class="score">${fmtTime(f.date)}</div><div class="muted small">${esc(fmtDay(f.date))}</div>`}</div>
-      <div><img src="${esc(f.away.logo)}" alt=""><div class="tn">${esc(f.away.name)}</div><button class="star ${favT(f.away) ? 'on' : ''}" data-team="${f.away.id}" data-name="${esc(f.away.name)}">★</button></div>
+  const favT = (t) => prefs.favTeams.includes(String(t.id));
+  const team = (t) => `<div class="ht">${logo(t.logo, 'lg-l')}<div class="tn">${esc(t.name)}</div><button class="star ${favT(t) ? 'on' : ''}" data-team="${esc(t.id)}" data-name="${esc(t.name)}" aria-label="Équipe favorite">★</button></div>`;
+  view.innerHTML = `<div class="hero">
+      ${team(f.home)}
+      <div class="hmid">${live || done ? `<div class="score">${f.goals.home ?? ''}–${f.goals.away ?? ''}</div><div class="${live ? 'live' : 'muted'} small">${live ? 'EN COURS' : 'Terminé'}</div>` : `<div class="score">${fmtTime(f.date)}</div><div class="muted small">${esc(fmtDay(f.date))}</div>`}</div>
+      ${team(f.away)}
     </div>
-    <div class="muted small" style="margin-top:8px">${[f.venue ? '🏟 ' + esc(f.venue) : '', f.referee ? 'Arbitre : ' + esc(f.referee) : ''].filter(Boolean).join(' · ')}</div>
-  </div>`;
-  html += `<div class="tabbar">${TABS.map(([k, l]) => `<button class="chip ${state.matchTab === k ? 'on' : ''}" data-tab="${k}">${l}</button>`).join('')}</div><div id="tabc"></div>`;
-  view.innerHTML = html;
+    <div class="seg">${TABS.map(([k, l]) => `<button class="${state.matchTab === k ? 'on' : ''}" data-tab="${k}">${l}${k === 'compos' && d.lineups && d.lineups.available ? ' ✓' : ''}</button>`).join('')}</div>
+    <div id="tabc"></div>`;
   view.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { state.matchTab = b.dataset.tab; view.querySelectorAll('[data-tab]').forEach(x => x.classList.toggle('on', x === b)); drawTab(); });
   view.querySelectorAll('[data-team]').forEach(b => b.onclick = () => {
-    const id = +b.dataset.team;
-    const on = prefs.favTeams.includes(id);
-    const names = { ...(prefs.favTeamNames || {}) };
-    if (on) delete names[id]; else names[id] = b.dataset.name;
-    savePrefs({ favTeams: on ? prefs.favTeams.filter(x => x !== id) : [...prefs.favTeams, id], favTeamNames: names }).then(() => b.classList.toggle('on', !on));
-    toast(on ? 'Équipe retirée des favoris' : 'Équipe ajoutée aux favoris (alertes compos auto)');
+    const id = b.dataset.team, on = prefs.favTeams.includes(id);
+    const names = { ...(prefs.favTeamNames || {}) }; if (on) delete names[id]; else names[id] = b.dataset.name;
+    savePrefs({ favTeams: on ? prefs.favTeams.filter(x => x !== id) : [...prefs.favTeams, id], favTeamNames: names });
+    b.classList.toggle('on', !on); toast(on ? 'Retirée des favoris' : 'Ajoutée aux favoris');
   });
   drawTab();
 }
 
 function drawTab() {
   clearTimers();
-  const c = $('#tabc');
-  const t = state.matchTab;
-  const fn = { resume: tabResume, cotes: tabOdds, compos: tabLineups, absents: tabInjuries, forme: tabForm, h2h: tabH2H, classement: tabTable }[t] || tabResume;
-  c.innerHTML = fn();
-  c.querySelectorAll('[data-addbet]').forEach(b => b.onclick = () => openBetSheet(JSON.parse(b.dataset.addbet)));
-  if (t === 'compos') bindLineups();
-  if (t === 'forme') c.querySelectorAll('[data-formn]').forEach(b => b.onclick = () => { state.formN = +b.dataset.formn; saveUi(); drawTab(); });
+  const c = $('#tabc'), t = state.matchTab;
+  c.innerHTML = ({ essentiel: tabEssentiel, paris: tabParis, compos: tabCompos, stats: tabStats }[t] || tabEssentiel)();
+  c.querySelectorAll('[data-addbet]').forEach(b => b.onclick = (e) => { e.preventDefault(); openBetSheet(JSON.parse(b.dataset.addbet)); });
+  c.querySelectorAll('[data-goto]').forEach(b => b.onclick = () => { state.matchTab = b.dataset.goto; drawMatch(); });
+  c.querySelectorAll('[data-formn]').forEach(b => b.onclick = () => { state.formN = +b.dataset.formn; saveUi(); drawTab(); });
+  if (t === 'compos') bindCountdown();
 }
 
-function errNote(k) { const e = matchData.errors && matchData.errors[k]; return e ? `<div class="notice bad small">${esc(e)}</div>` : ''; }
+const noteErr = (k) => (matchData.errors && matchData.errors[k] ? `<p class="muted small">${esc(matchData.errors[k])}</p>` : '');
 
-function predCard() {
-  const p = matchData.prediction, f = matchData.fixture;
-  if (!p) return `<div class="card"><h3>Mon modèle</h3><p>Prédiction indisponible${matchData.errors.model ? ' : ' + esc(matchData.errors.model) : ''}.</p></div>`;
-  const h2h = (matchData.markets || []).find(m => m.market === 'h2h');
-  const mk = (s) => { const o = h2h && h2h.outcomes.find(x => x.side === s); return o ? o.marketAvg : null; };
-  const cell = (l, x, mkt) => `<div><small class="muted">${l}</small><b class="num">${pct(x)}</b><small class="muted">Marché ${mkt == null ? 'indisp.' : pct(mkt)}</small></div>`;
-  return `<div class="card"><div class="row between"><h3 style="margin:0">Mon modèle (Poisson)</h3><span class="badge ${p.reliability}">Fiabilité ${p.reliability}</span></div>
-    <p class="muted small" style="margin:4px 0 10px">${esc(p.reliabilityReason)}</p>
-    <div class="prob3">${cell('1 · ' + esc(f.home.name), p.home, mk('home'))}${cell('N', p.draw, mk('draw'))}${cell('2 · ' + esc(f.away.name), p.away, mk('away'))}</div>
-    <div class="bar"><i style="width:${p.home * 100}%;background:var(--accent)"></i><i style="width:${p.draw * 100}%;background:var(--draw)"></i><i style="width:${p.away * 100}%;background:var(--blue)"></i></div>
-    <div class="stats"><div><b class="num">${p.xgHome.toFixed(2).replace('.', ',')} – ${p.xgAway.toFixed(2).replace('.', ',')}</b><small>Buts attendus</small></div><div><b class="num">${pct(p.over25)}</b><small>+2,5 buts</small></div><div><b class="num">${pct(p.btts)}</b><small>Les 2 marquent</small></div></div>
-    <p class="muted small" style="margin:8px 0 0">Scores les plus probables : ${p.topScores.map(s => `<b>${s.s}</b> ${pct(s.p)}`).join(' · ')}</p></div>`;
+// Alertes absences (compos + blessés)
+function alertsBlock(compact) {
+  const d = matchData, f = d.fixture, items = [];
+  const nameOf = (id) => (id === f.home.id ? f.home.name : id === f.away.id ? f.away.name : '');
+  if (d.lineups && d.lineups.available) {
+    for (const t of d.lineups.teams) for (const p of t.missingRegulars || []) items.push({ team: t.name, text: `<b>${esc(p.name)}</b> ${p.status === 'remplaçant' ? 'est remplaçant' : "n'est pas dans le groupe"}`, sub: `titulaire lors de ${p.starts} des ${p.of} derniers matchs` });
+  }
+  for (const x of d.injuries || []) items.push({ team: nameOf(x.teamId), text: `<b>${esc(x.player)}</b> : ${esc(x.status)}`, sub: [x.reason, x.date ? 'signalé le ' + fmtShort(x.date) : ''].filter(Boolean).join(' · ') });
+  if (!items.length) {
+    if (compact) return '';
+    return `<div class="card"><h3>Absences</h3><p class="muted">${d.injuries ? 'Aucune absence signalée.' : 'Blessés : indisponible.'}</p></div>`;
+  }
+  return `<div class="card alert"><h3>⚠ Absences à connaître</h3>${items.slice(0, compact ? 4 : 99).map(i => `<div class="al"><div>${i.text} <span class="muted small">· ${esc(i.team)}</span></div>${i.sub ? `<div class="muted small">${esc(i.sub)}</div>` : ''}</div>`).join('')}
+    ${compact && items.length > 4 ? `<button class="link" data-goto="compos">Voir tout (${items.length})</button>` : ''}</div>`;
 }
 
-function tabResume() {
-  const d = matchData;
-  let h = '';
-  h += `<div class="card"><h3>Analyse</h3>${d.analysis && d.analysis.length ? `<ul class="analysis">${d.analysis.map(l => `<li class="${l.type}">${esc(l.text)}</li>`).join('')}</ul>` : '<p>Analyse indisponible (données insuffisantes).</p>'}</div>`;
-  h += predCard();
-  const m = (d.markets || []).find(x => x.market === 'h2h');
-  h += `<div class="card"><h3>1N2 — cotes</h3>${m ? marketBlock(m) : errNote('odds') || '<p>Cotes indisponibles.</p>'}</div>`;
-  h += `<div class="card"><h3>Compositions & absents</h3><p>Indisponible dans la version gratuite. Les compos officielles sortent ≈ 1 h avant le coup d'envoi (vers <b>${fmtTime(d.fixture.ts - 3600e3)}</b>) : vérifie-les avant de parier.</p></div>`;
-  return h;
-}
-
-function marketBlock(m) {
-  const f = matchData.fixture;
-  return m.outcomes.map(o => {
-    const wx = o.books.find(b => b.key === 'winamax_fr');
-    const edge = o.edge;
-    const bet = { fixtureId: f.id, matchDate: f.date, match: `${f.home.name} – ${f.away.name}`, market: m.label + (m.desc ? ' ' + m.desc : ''), selection: o.label, odds: wx ? wx.price : o.best && o.best.price, bookmaker: wx ? 'Winamax' : o.best && o.best.name, modelProb: o.model };
-    return `<div class="mk">
-      <div class="top"><div class="lab">${esc(o.label)}</div>
-        <div class="center"><div class="price num">${wx ? odd(wx.price) : '–'}</div><div class="wx">Winamax</div></div>
-        <div class="center"><div class="price num" style="font-size:14px">${o.best ? odd(o.best.price) : '–'}</div><div class="wx">${o.best ? 'Meilleure · ' + esc(o.best.name) : ''}</div></div>
-        <button class="btn small" data-addbet='${esc(JSON.stringify(bet))}' aria-label="Ajouter au journal">＋</button></div>
-      <div class="preds"><span>Mon modèle : <b>${o.model == null ? 'indisponible' : pct(o.model, 1)}</b></span><span>Marché : <b>${o.marketAvg == null ? 'indisponible' : pct(o.marketAvg, 1)}</b></span>
-        ${edge != null ? `<span>Écart : <b class="${edge > 0.02 ? 'pos' : edge < -0.02 ? 'neg' : ''}">${edge > 0 ? '+' : ''}${(edge * 100).toFixed(1).replace('.', ',')} pts</b></span>` : ''}
-        ${o.ev != null ? `<span>Espérance (meilleure cote) : <b class="${o.ev > 0 ? 'pos' : 'neg'}">${o.ev > 0 ? '+' : ''}${(o.ev * 100).toFixed(1).replace('.', ',')} %</b></span>` : ''}</div>
-      <details><summary>Détail par bookmaker</summary><table><tr><th>Bookmaker</th><th>Cote</th><th>Proba. sans marge</th><th>Marge</th></tr>
-        ${o.books.map(b => `<tr><td>${esc(b.name)}</td><td class="num">${odd(b.price)}</td><td class="num">${b.fair == null ? 'indisp.' : pct(b.fair, 1)}</td><td class="num">${b.margin == null ? '–' : pct(b.margin, 1)}</td></tr>`).join('')}
-        <tr><td><b>Moyenne marché</b></td><td></td><td class="num"><b>${o.marketAvg == null ? 'indisp.' : pct(o.marketAvg, 1)}</b></td><td></td></tr></table></details>
+function tabEssentiel() {
+  const d = matchData, f = d.fixture, p = d.prediction;
+  const h2h = (d.markets || []).find(m => m.market === 'h2h');
+  const out = (s) => h2h && h2h.outcomes.find(o => o.side === s);
+  let h = alertsBlock(true);
+  if (p) {
+    const col = (s, l, prob) => {
+      const o = out(s), wx = o && o.books.find(b => b.key === 'winamax_fr');
+      const e = o && o.edge;
+      return `<div class="pc ${e != null && e >= 0.05 ? 'good' : ''}"><div class="pl">${l}</div><div class="pv">${pct(prob)}</div>
+        <div class="pm">${o && o.marketAvg != null ? 'marché ' + pct(o.marketAvg) : '&nbsp;'}</div>
+        <div class="po">${wx ? odd(wx.price) : '–'}</div></div>`;
+    };
+    h += `<div class="card">
+      <div class="row between"><h3>Mon modèle</h3><span class="badge ${p.reliability}">fiabilité ${p.reliability}</span></div>
+      <div class="p3">${col('home', esc(f.home.name), p.home)}${col('draw', 'Nul', p.draw)}${col('away', esc(f.away.name), p.away)}</div>
+      <div class="muted small center" style="margin-top:8px">Cote Winamax en bas · encadré vert = le modèle voit ≥ 5 pts de plus que le marché</div>
     </div>`;
-  }).join('');
-}
-
-function tabOdds() {
-  const d = matchData;
-  let h = errNote('odds');
-  if (d.oddsMeta && d.oddsMeta.cachedAt) h += `<p class="muted small">Cotes relevées : ${fmtDT(d.oddsMeta.cachedAt)}${d.oddsMeta.detailed ? '' : ' · les autres marchés seront ajoutés ≈ 24 h avant le match'}</p>`;
-  if (!d.markets || !d.markets.length) return h + '<div class="card"><p>Cotes indisponibles pour ce match.</p></div>';
-  h += '<p class="muted small">« Marché » = 1/cote corrigée de la marge de chaque bookmaker, puis moyenne. « Écart » = modèle − marché. Une espérance positive n\'est pas une garantie.</p>';
-  for (const m of d.markets) h += `<div class="card"><h3>${esc(m.label)}${m.desc ? ' · ' + esc(m.desc) : ''}${m.line != null && !/spreads/.test(m.market) ? ' · ' + String(m.line).replace('.', ',') : ''}</h3>${marketBlock(m)}</div>`;
+  } else h += `<div class="card"><h3>Mon modèle</h3><p class="muted">Indisponible${d.errors && d.errors.model ? ' : ' + esc(d.errors.model) : ''}.</p></div>`;
+  if (d.analysis && d.analysis.length) h += `<div class="card"><h3>En bref</h3><ul class="analysis">${d.analysis.map(l => `<li class="${l.type}">${esc(l.text)}</li>`).join('')}</ul></div>`;
+  if (p) h += `<div class="card"><div class="kv"><span>Buts attendus</span><b>${p.xgHome.toFixed(1).replace('.', ',')} – ${p.xgAway.toFixed(1).replace('.', ',')}</b></div>
+    <div class="kv"><span>Plus de 2,5 buts</span><b>${pct(p.over25)}</b></div><div class="kv"><span>Les deux équipes marquent</span><b>${pct(p.btts)}</b></div>
+    <div class="kv"><span>Score le plus probable</span><b>${p.topScores[0].s}</b></div></div>`;
+  const lu = d.lineups;
+  if (!(lu && lu.available) && f.status === 'NS') h += `<div class="card row between"><span>Compos attendues vers <b>${fmtTime(f.ts - 3600e3)}</b></span><button class="link" data-goto="compos">Détails</button></div>`;
   return h;
 }
 
-function tabLineups() {
-  const f = matchData.fixture;
-  return `<div class="card center"><h3>Compositions</h3><p>Indisponible : les compositions ne sont pas fournies par les sources gratuites.</p>
-    <div class="muted small">Publication officielle estimée vers ${fmtTime(f.ts - 3600e3)} (≈ 1 h avant le coup d'envoi)</div>
-    <div class="countdown" id="cd">–</div></div>`;
+function tabParis() {
+  const d = matchData, f = d.fixture;
+  if (!d.markets || !d.markets.length) return `<div class="card"><p>Cotes indisponibles pour ce match.</p>${noteErr('odds')}</div>`;
+  let h = d.oddsMeta && d.oddsMeta.cachedAt ? `<p class="foot">Cotes relevées ${fmtDT(d.oddsMeta.cachedAt)}</p>` : '';
+  for (const m of d.markets) {
+    h += `<div class="card"><h3>${esc(m.label)}${m.desc ? ' · ' + esc(m.desc) : ''}${m.line != null && !/spreads/.test(m.market) ? ' ' + String(m.line).replace('.', ',') : ''}</h3>`;
+    for (const o of m.outcomes) {
+      const wx = o.books.find(b => b.key === 'winamax_fr');
+      const bet = { fixtureId: f.id, matchDate: f.date, match: `${f.home.name} – ${f.away.name}`, market: m.label, selection: o.label, odds: wx ? wx.price : o.best && o.best.price, bookmaker: wx ? 'Winamax' : o.best && o.best.name, modelProb: o.model };
+      const e = o.edge;
+      h += `<details class="oc"><summary>
+          <span class="ol">${esc(o.label)}</span>
+          <span class="om">${o.model != null ? `<b>${pct(o.model)}</b> <small class="muted">vs ${pct(o.marketAvg)}</small>` : `<small class="muted">marché ${pct(o.marketAvg)}</small>`}</span>
+          <span class="ov ${e != null && e >= 0.05 ? 'good' : ''}">${wx ? odd(wx.price) : odd(o.best && o.best.price)}</span>
+        </summary>
+        <div class="od">
+          <div class="kv"><span>Mon modèle</span><b>${o.model == null ? 'indisponible' : pct(o.model, 1)}</b></div>
+          <div class="kv"><span>Marché (sans marge)</span><b>${o.marketAvg == null ? 'indisponible' : pct(o.marketAvg, 1)}</b></div>
+          ${e != null ? `<div class="kv"><span>Écart</span><b class="${e > 0.02 ? 'pos' : e < -0.02 ? 'neg' : ''}">${pts(e)}</b></div>` : ''}
+          ${o.best ? `<div class="kv"><span>Meilleure cote</span><b>${odd(o.best.price)} · ${esc(o.best.name)}</b></div>` : ''}
+          <div class="books">${o.books.map(b => `<span>${esc(b.name)} <b>${odd(b.price)}</b> <small class="muted">${b.fair == null ? '' : pct(b.fair)}</small></span>`).join('')}</div>
+          <button class="btn small" data-addbet='${esc(JSON.stringify(bet))}'>＋ Ajouter à mon journal</button>
+        </div></details>`;
+    }
+    h += '</div>';
+  }
+  h += '<p class="foot">% en gras = mon modèle · « vs » = marché (moyenne des bookmakers, marge retirée) · cote = Winamax. Touche une ligne pour le détail.</p>';
+  return h;
 }
-function bindLineups() {
-  const at = matchData.fixture.ts - 3600e3, cd = $('#cd');
+
+function tabCompos() {
+  const d = matchData, f = d.fixture, lu = d.lineups;
+  let h = alertsBlock(false);
+  if (!lu || !lu.available) {
+    h += `<div class="card center"><h3>Compositions</h3>
+      <p>${lu && lu.error ? esc(lu.error) : 'Pas encore publiées.'}</p>
+      <div class="countdown" id="cd">–</div>
+      <p class="muted small">Estimation : vers ${fmtTime(f.ts - 3600e3)} (≈ 1 h avant le match). Vérification automatique toutes les 15 min.</p></div>`;
+    return h;
+  }
+  for (const t of lu.teams) {
+    const missing = new Set((t.missingRegulars || []).map(p => p.name));
+    h += `<div class="card"><div class="row between"><h3>${esc(t.name)}</h3><span class="badge">${esc(t.formation || '')}</span></div>
+      <div class="xi">${t.startXI.map(p => `<div><span class="n">${esc(p.number ?? '')}</span>${esc(p.name)}<span class="pos-tag">${esc(p.pos || '')}</span></div>`).join('')}</div>
+      <details><summary>Remplaçants (${t.subs.length})</summary><div class="xi">${t.subs.map(p => `<div class="${missing.has(p.name) ? 'neg' : ''}"><span class="n">${esc(p.number ?? '')}</span>${esc(p.name)}${missing.has(p.name) ? ' <small>(habituel titulaire)</small>' : ''}</div>`).join('')}</div></details></div>`;
+  }
+  h += `<p class="foot">Source : ESPN (non officielle)${lu.checkedAt ? ' · vérifié ' + fmtDT(lu.checkedAt) : ''}</p>`;
+  return h;
+}
+
+function bindCountdown() {
+  const cd = $('#cd'); if (!cd) return;
+  const at = matchData.fixture.ts - 3600e3;
   const tick = () => {
-    const ms = at - Date.now(); if (!cd) return;
-    if (ms <= 0) { cd.textContent = 'Publiées ou imminentes'; return; }
+    const ms = at - Date.now();
+    if (ms <= 0) { cd.textContent = 'Imminent'; return; }
     const hh = Math.floor(ms / 3600e3), mm = Math.floor(ms % 3600e3 / 60e3), ss = Math.floor(ms % 60e3 / 1e3);
-    cd.textContent = hh >= 24 ? Math.floor(hh / 24) + ' j ' + (hh % 24) + ' h' : `${hh}:${String(mm).padStart(2, '0')}:${String(ss).padStart(2, '0')}`;
+    cd.textContent = hh >= 24 ? `${Math.floor(hh / 24)} j ${hh % 24} h` : `${hh}:${String(mm).padStart(2, '0')}:${String(ss).padStart(2, '0')}`;
   };
   tick(); timers.push(setInterval(tick, 1000));
 }
-function tabInjuries() {
-  return '<div class="card"><h3>Blessés et suspendus</h3><p>Indisponible : non fournis par les sources gratuites.</p></div>';
-}
 
 function formCard(team, s, row) {
-  if (!s) return `<div class="card"><b>${esc(team.name)}</b><p>Forme indisponible.</p></div>`;
-  return `<div class="card"><div class="row"><img class="logo" src="${esc(team.logo)}" alt=""><b class="grow">${esc(team.name)}</b><div class="form">${s.list.slice(0, 5).map(m => `<i class="${m.res}">${m.res}</i>`).join('')}</div></div>
-    <div class="stats"><div><b class="num">${s.V}-${s.N}-${s.D}</b><small>V-N-D (${s.n} m.)</small></div><div><b class="num">${s.gf} / ${s.ga}</b><small>Buts pour / contre</small></div><div><b class="num">${s.n ? (s.gf / s.n).toFixed(1).replace('.', ',') : '–'} / ${s.n ? (s.ga / s.n).toFixed(1).replace('.', ',') : '–'}</b><small>Moy. par match</small></div>
-    <div><b class="num">${s.cleanSheets}</b><small>Clean sheets</small></div><div><b class="num">${s.over25}/${s.n}</b><small>+2,5 buts</small></div><div><b class="num">${s.btts}/${s.n}</b><small>Les 2 marquent</small></div></div>
-    <p class="small" style="margin:8px 0 2px">Sur ces ${s.n} matchs — à domicile : <b>${s.atHome.V}V ${s.atHome.N}N ${s.atHome.D}D</b> (${s.atHome.gf}-${s.atHome.ga}) · à l'extérieur : <b>${s.away.V}V ${s.away.N}N ${s.away.D}D</b> (${s.away.gf}-${s.away.ga})</p>
-    ${row && row.home && row.away ? `<p class="small muted" style="margin:2px 0">Saison (championnat) — dom. ${row.home.win}V ${row.home.draw}N ${row.home.lose}D (${row.home.goals.for}-${row.home.goals.against}) · ext. ${row.away.win}V ${row.away.draw}N ${row.away.lose}D (${row.away.goals.for}-${row.away.goals.against})</p>` : ''}
-    <details><summary>Détail des matchs</summary><div class="list-m">${s.list.map(m => `<div class="r"><span class="muted small">${fmtShort(m.date)}</span><span class="grow">${m.home ? 'vs' : '@'} ${esc(m.opp.name)}</span><span class="num">${m.gf}-${m.ga}</span><span class="form"><i class="${m.res}">${m.res}</i></span></div>`).join('')}</div></details></div>`;
+  if (!s || !s.n) return `<div class="card"><h3>${esc(team.name)}</h3><p class="muted">Forme indisponible.</p></div>`;
+  const r1 = (x) => (s.n ? (x / s.n).toFixed(1).replace('.', ',') : '–');
+  return `<div class="card"><div class="row between"><h3>${esc(team.name)}</h3><div class="form">${s.list.slice(0, 5).map(m => `<i class="${m.res}">${m.res}</i>`).join('')}</div></div>
+    <div class="kv"><span>Bilan (${s.n} m.)</span><b>${s.V}V ${s.N}N ${s.D}D</b></div>
+    <div class="kv"><span>Buts / match</span><b>${r1(s.gf)} marqués · ${r1(s.ga)} encaissés</b></div>
+    <div class="kv"><span>Plus de 2,5 buts</span><b>${s.over25}/${s.n}</b></div>
+    <div class="kv"><span>Les deux marquent</span><b>${s.btts}/${s.n}</b></div>
+    ${row && row.home && row.away ? `<div class="kv"><span>Saison dom. / ext.</span><b>${row.home.win}-${row.home.draw}-${row.home.lose} / ${row.away.win}-${row.away.draw}-${row.away.lose}</b></div>` : ''}
+    <details><summary>Derniers matchs</summary><div class="list-m">${s.list.map(m => `<div class="r"><span class="muted small">${fmtShort(m.date)}</span><span class="grow">${m.home ? 'vs' : '@'} ${esc(m.opp.name)}</span><span>${m.gf}-${m.ga}</span><span class="form"><i class="${m.res}">${m.res}</i></span></div>`).join('')}</div></details></div>`;
 }
 
-function tabForm() {
+function tabStats() {
   const d = matchData, f = d.fixture, n = state.formN;
-  return `<div class="chips"><button class="chip ${n === 5 ? 'on' : ''}" data-formn="5">5 derniers</button><button class="chip ${n === 10 ? 'on' : ''}" data-formn="10">10 derniers</button></div>
-    ${errNote('formHome')}${errNote('formAway')}
-    ${formCard(f.home, d.form['home' + n], d.rows.home)}${formCard(f.away, d.form['away' + n], d.rows.away)}
-    <p class="muted small">Matchs de championnat de la saison (source football-data.org).</p>`;
-}
-
-function tabH2H() {
-  const d = matchData, f = d.fixture;
-  if (!d.h2h) return errNote('h2h') + '<div class="card"><p>Confrontations directes : indisponible.</p></div>';
-  if (!d.h2h.length) return '<div class="card"><p>Aucune confrontation directe trouvée.</p></div>';
-  let w = 0, dr = 0, l = 0, gH = 0, gA = 0;
-  for (const m of d.h2h) {
-    const hg = m.home.id === f.home.id ? m.goals.home : m.goals.away, ag = m.home.id === f.home.id ? m.goals.away : m.goals.home;
-    gH += hg; gA += ag; if (hg > ag) w++; else if (hg === ag) dr++; else l++;
+  let h = `<div class="chips">${[5, 10].map(k => `<button class="chip ${n === k ? 'on' : ''}" data-formn="${k}">${k} derniers</button>`).join('')}</div>`;
+  h += formCard(f.home, d.form && d.form['home' + n], d.rows && d.rows.home) + formCard(f.away, d.form && d.form['away' + n], d.rows && d.rows.away);
+  // Face-à-face
+  if (d.h2h && d.h2h.length) {
+    let w = 0, dr = 0, l = 0;
+    for (const m of d.h2h) { const hg = m.home.id === f.home.id ? m.goals.home : m.goals.away, ag = m.home.id === f.home.id ? m.goals.away : m.goals.home; if (hg > ag) w++; else if (hg === ag) dr++; else l++; }
+    h += `<div class="card"><h3>Face-à-face</h3><div class="kv"><span>${esc(f.home.name)} / nuls / ${esc(f.away.name)}</span><b>${w} / ${dr} / ${l}</b></div>
+      <details><summary>${d.h2h.length} derniers matchs</summary><div class="list-m">${d.h2h.map(m => `<div class="r"><span class="muted small">${fmtShort(m.date)}</span><span class="grow">${esc(m.home.name)} – ${esc(m.away.name)}</span><b>${m.goals.home}-${m.goals.away}</b></div>`).join('')}</div></details></div>`;
+  } else h += `<div class="card"><h3>Face-à-face</h3><p class="muted">${d.h2h ? 'Aucun récent.' : 'Indisponible.'}</p></div>`;
+  // Classement
+  if (d.standings && d.standings.length) {
+    const ids = [f.home.id, f.away.id];
+    const near = d.standings.filter(r => ids.includes(r.team.id));
+    h += `<div class="card"><h3>Classement</h3>${near.map(r => `<div class="kv"><span>${r.rank}. ${esc(r.team.name)}</span><b>${r.points} pts · ${r.all.played} j · ${r.goalsDiff > 0 ? '+' : ''}${r.goalsDiff}</b></div>`).join('')}
+      <details><summary>Classement complet</summary><div class="tscroll"><table><tr><th>#</th><th class="l">Équipe</th><th>J</th><th>Pts</th><th>Diff</th></tr>
+      ${d.standings.map(r => `<tr class="${ids.includes(r.team.id) ? 'hl' : ''}"><td>${r.rank}</td><td class="l">${esc(r.team.name)}</td><td>${r.all.played}</td><td><b>${r.points}</b></td><td>${r.goalsDiff > 0 ? '+' : ''}${r.goalsDiff}</td></tr>`).join('')}</table></div></details></div>`;
   }
-  return `<div class="card"><h3>${d.h2h.length} derniers face-à-face</h3>
-    <div class="prob3"><div><b>${w}</b><small class="muted">${esc(f.home.name)}</small></div><div><b>${dr}</b><small class="muted">Nuls</small></div><div><b>${l}</b><small class="muted">${esc(f.away.name)}</small></div></div>
-    <p class="small muted">Buts : ${gH} – ${gA}</p>
-    <div class="list-m">${d.h2h.map(m => `<div class="r"><span class="muted small">${fmtShort(m.date)}</span><span class="grow">${esc(m.home.name)} – ${esc(m.away.name)}</span><b class="num">${m.goals.home}-${m.goals.away}</b></div>`).join('')}</div></div>`;
+  return h;
 }
 
-function tabTable() {
-  const d = matchData, f = d.fixture;
-  if (!d.standings) return errNote('standings') + '<div class="card"><p>Classement indisponible.</p></div>';
-  return `<div class="card tscroll"><table><tr><th>#</th><th class="l">Équipe</th><th>J</th><th>Pts</th><th>Diff</th><th>BP</th><th>BC</th><th>Forme</th></tr>
-    ${d.standings.map(r => `<tr class="${r.team.id === f.home.id || r.team.id === f.away.id ? 'hl' : ''}"><td>${r.rank}</td><td class="l"><span class="row"><img class="logo" style="width:16px;height:16px" src="${esc(r.team.logo)}" alt="" loading="lazy">${esc(r.team.name)}</span></td><td>${r.all.played}</td><td><b>${r.points}</b></td><td>${r.goalsDiff > 0 ? '+' : ''}${r.goalsDiff}</td><td>${r.all.goals.for}</td><td>${r.all.goals.against}</td><td class="small">${esc((r.form || '').split('').map(c => ({ W: 'V', D: 'N', L: 'D' }[c] || c)).join(''))}</td></tr>`).join('')}
-  </table><p class="muted small">Forme : V = victoire, N = nul, D = défaite (5 derniers matchs de championnat).</p></div>`;
-}
-
-// ---------- Journal des paris ----------
+// ---------- Ajout d'un pari ----------
 function openBetSheet(pre = {}) {
   const s = $('#sheet');
   s.innerHTML = `<div class="panel"><div class="row between"><h3 style="margin:0">Ajouter un pari</h3><button class="icon-btn" id="closeS">✕</button></div>
     <form id="betForm">
-      <label class="f">Match</label><input name="match" value="${esc(pre.match || '')}" placeholder="Équipe A – Équipe B">
-      <label class="f">Marché</label><input name="market" value="${esc(pre.market || '')}" placeholder="1N2, +2,5 buts…">
       <label class="f">Sélection *</label><input name="selection" required value="${esc(pre.selection || '')}">
       <div class="row"><div class="grow"><label class="f">Cote *</label><input name="odds" inputmode="decimal" required value="${pre.odds ? String(pre.odds).replace('.', ',') : ''}"></div>
-      <div class="grow"><label class="f">Mise (€) *</label><input name="stake" inputmode="decimal" required></div></div>
-      <label class="f">Bookmaker</label><select name="bookmaker">${['Winamax', 'Unibet', 'Betclic', 'PMU', 'NetBet', 'Autre'].map(b => `<option ${b === pre.bookmaker ? 'selected' : ''}>${b}</option>`).join('')}</select>
-      <label class="f">Note</label><input name="note">
+      <div class="grow"><label class="f">Mise (€) *</label><input name="stake" inputmode="decimal" required autofocus></div></div>
+      <details><summary>Plus d'options</summary>
+        <label class="f">Match</label><input name="match" value="${esc(pre.match || '')}">
+        <label class="f">Marché</label><input name="market" value="${esc(pre.market || '')}">
+        <label class="f">Bookmaker</label><select name="bookmaker">${['Winamax', 'Unibet', 'Betclic', 'PMU', 'NetBet', 'Autre'].map(b => `<option ${b === pre.bookmaker ? 'selected' : ''}>${b}</option>`).join('')}</select>
+        <label class="f">Note</label><input name="note"></details>
       <p id="limitWarn" class="small"></p>
-      <button class="btn primary block" type="submit" style="margin-top:10px">Enregistrer</button></form></div>`;
+      <button class="btn primary block" type="submit">Enregistrer</button></form></div>`;
   s.hidden = false;
   const close = () => { s.hidden = true; s.innerHTML = ''; };
-  $('#closeS').onclick = close;
-  s.onclick = (e) => { if (e.target === s) close(); };
+  $('#closeS').onclick = close; s.onclick = (e) => { if (e.target === s) close(); };
   const form = $('#betForm');
-  const warn = async () => {
-    try {
-      const sum = betsSummary();
-      const stake = parseFloat(String(form.stake.value).replace(',', '.')) || 0;
-      if (sum.limit) {
-        const after = sum.monthStaked + stake;
-        $('#limitWarn').innerHTML = after > sum.limit ? `<span class="neg">⚠ Cette mise dépasse ta limite mensuelle (${eur(after)} / ${eur(sum.limit)}).</span>` : `<span class="muted">Ce mois-ci après ce pari : ${eur(after)} / ${eur(sum.limit)}</span>`;
-      }
-    } catch {}
+  const warn = () => {
+    const sum = betsSummary(); const stake = parseFloat(String(form.stake.value).replace(',', '.')) || 0;
+    if (!sum.limit) return; const after = sum.monthStaked + stake;
+    $('#limitWarn').innerHTML = after > sum.limit ? `<span class="neg">⚠ Dépasse ta limite du mois (${eur(after)} / ${eur(sum.limit)})</span>` : `<span class="muted">Ce mois-ci : ${eur(after)} / ${eur(sum.limit)}</span>`;
   };
-  form.stake.oninput = () => { clearTimeout(warn._t); warn._t = setTimeout(warn, 300); };
-  warn();
-  form.onsubmit = async (e) => {
+  form.stake.oninput = warn; warn();
+  form.onsubmit = (e) => {
     e.preventDefault();
     const fd = Object.fromEntries(new FormData(form));
-    try {
-      const oddsV = parseFloat(fd.odds.replace(',', '.')), stake = parseFloat(fd.stake.replace(',', '.'));
-      if (!(oddsV > 1) || !(stake > 0) || !fd.selection) throw new Error('Mise, cote (>1) et sélection obligatoires');
-      saveBets([...getBets(), { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), placedAt: Date.now(), fixtureId: pre.fixtureId || null, matchDate: pre.matchDate || null,
-        match: fd.match, market: fd.market, selection: fd.selection, odds: oddsV, stake, bookmaker: fd.bookmaker, status: 'pending', payout: null, note: fd.note || '', modelProb: pre.modelProb ?? null }]);
-      const r = betsSummary();
-      close();
-      toast(r.alert === 'depasse' ? '⚠ Pari enregistré — limite mensuelle dépassée !' : r.alert === 'proche' ? 'Pari enregistré — plus de 80 % de ta limite mensuelle' : 'Pari enregistré', 4000);
-      if (currentTab() === 'bets') renderBets();
-    } catch (err) { toast(err.message); }
+    const oddsV = parseFloat(fd.odds.replace(',', '.')), stake = parseFloat(fd.stake.replace(',', '.'));
+    if (!(oddsV > 1) || !(stake > 0) || !fd.selection) return toast('Mise, cote (>1) et sélection obligatoires');
+    saveBets([...getBets(), { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), placedAt: Date.now(), fixtureId: pre.fixtureId || null, matchDate: pre.matchDate || null,
+      match: fd.match || '', market: fd.market || '', selection: fd.selection, odds: oddsV, stake, bookmaker: fd.bookmaker || '', status: 'pending', payout: null, note: fd.note || '', modelProb: pre.modelProb ?? null }]);
+    const r = betsSummary(); close();
+    toast(r.alert === 'depasse' ? '⚠ Enregistré — limite mensuelle dépassée !' : r.alert === 'proche' ? 'Enregistré — plus de 80 % de ta limite' : 'Pari enregistré', 3500);
+    if (currentTab() === 'bets') renderBets();
   };
 }
 
+// ---------- Mes paris ----------
 const ST = { pending: 'En cours', won: 'Gagné', lost: 'Perdu', void: 'Remboursé', cashout: 'Cash-out' };
-async function renderBets() {
+function renderBets() {
   setHeader('Mes paris', false);
-  const s = betsSummary();
-  const t = s.totals;
+  const s = betsSummary(), t = s.totals;
   let h = '';
-  if (s.alert === 'depasse') h += `<div class="notice bad">⚠ Limite mensuelle dépassée : ${eur(s.monthStaked)} misés pour une limite de ${eur(s.limit)}.</div>`;
-  else if (s.alert === 'proche') h += `<div class="notice">Attention : ${Math.round(s.monthStaked / s.limit * 100)} % de ta limite mensuelle déjà engagés.</div>`;
-  h += `<div class="kpis">
-    <div class="kpi"><small>Misé ce mois</small><b class="num">${eur(s.monthStaked)}</b>${s.limit ? `<small>sur ${eur(s.limit)}</small><div class="progress"><i style="width:${Math.min(100, s.monthStaked / s.limit * 100)}%;background:${s.alert === 'depasse' ? 'var(--bad)' : s.alert ? 'var(--warn)' : 'var(--accent)'}"></i></div>` : '<small>Aucune limite (Réglages)</small>'}</div>
-    <div class="kpi"><small>Gains / pertes total</small><b class="num ${t.pl > 0 ? 'pos' : t.pl < 0 ? 'neg' : ''}">${t.pl > 0 ? '+' : ''}${eur(t.pl)}</b><small>ROI ${t.roi == null ? '–' : pct(t.roi, 1)}</small></div>
-    <div class="kpi"><small>Total misé</small><b class="num">${eur(t.staked)}</b><small>${s.bets.length} pari(s)</small></div>
-    <div class="kpi"><small>Réussite</small><b class="num">${t.winRate == null ? '–' : pct(t.winRate)}</b><small>${t.won}/${t.settled} réglés</small></div></div>`;
-  h += `<button class="btn primary block" id="addBet">＋ Ajouter un pari</button><div style="height:10px"></div>`;
-  const months = Object.entries(s.months).sort((a, b) => b[0].localeCompare(a[0]));
-  if (months.length) h += `<div class="card"><h3>Par mois</h3><table><tr><th class="l">Mois</th><th>Paris</th><th>Misé</th><th>Résultat</th></tr>${months.map(([k, v]) => `<tr><td class="l">${k}</td><td>${v.n}</td><td>${eur(v.staked)}</td><td class="${v.pl > 0 ? 'pos' : v.pl < 0 ? 'neg' : ''}">${v.pl > 0 ? '+' : ''}${eur(v.pl)}</td></tr>`).join('')}</table></div>`;
-  if (!s.bets.length) h += '<div class="empty">Aucun pari enregistré. Ajoute-les depuis les cotes d\'une fiche match (bouton ＋).</div>';
+  if (s.alert === 'depasse') h += `<div class="notice bad">⚠ Limite du mois dépassée : ${eur(s.monthStaked)} / ${eur(s.limit)}</div>`;
+  else if (s.alert === 'proche') h += `<div class="notice">${Math.round(s.monthStaked / s.limit * 100)} % de ta limite du mois engagés</div>`;
+  h += `<div class="card">
+    <div class="big ${t.pl > 0 ? 'pos' : t.pl < 0 ? 'neg' : ''}">${t.pl > 0 ? '+' : ''}${eur(t.pl)}</div>
+    <div class="muted center small">gains / pertes · ROI ${t.roi == null ? '–' : pct(t.roi, 1)} · réussite ${t.winRate == null ? '–' : pct(t.winRate)}</div>
+    ${s.limit ? `<div class="kv" style="margin-top:12px"><span>Misé ce mois</span><b>${eur(s.monthStaked)} / ${eur(s.limit)}</b></div><div class="progress"><i style="width:${Math.min(100, s.monthStaked / s.limit * 100)}%;background:${s.alert === 'depasse' ? 'var(--bad)' : s.alert ? 'var(--warn)' : 'var(--accent)'}"></i></div>` : `<div class="kv" style="margin-top:12px"><span>Misé ce mois</span><b>${eur(s.monthStaked)}</b></div>`}
+  </div>
+  <button class="btn primary block" id="addBet">＋ Ajouter un pari</button>`;
+  if (!s.bets.length) h += '<div class="empty">Aucun pari. Ajoute-les depuis l\'onglet « Paris » d\'un match.</div>';
   for (const b of s.bets) {
-    const pl = b.status === 'won' ? b.stake * (b.odds - 1) : b.status === 'lost' ? -b.stake : b.status === 'cashout' ? (b.payout || 0) - b.stake : null;
-    h += `<div class="bet"><div class="row between"><b class="grow">${esc(b.selection)}</b><span class="st-${b.status} small"><b>${ST[b.status]}</b></span></div>
-      <div class="small muted">${esc(b.match)}${b.market ? ' · ' + esc(b.market) : ''}</div>
-      <div class="row small" style="margin-top:4px"><span>Cote <b class="num">${odd(b.odds)}</b></span><span>Mise <b class="num">${eur(b.stake)}</b></span><span>${esc(b.bookmaker)}</span><span class="grow"></span>${pl != null ? `<b class="num ${pl > 0 ? 'pos' : pl < 0 ? 'neg' : ''}">${pl > 0 ? '+' : ''}${eur(pl)}</b>` : ''}</div>
-      ${b.modelProb != null ? `<div class="small muted">Modèle au moment du pari : ${pct(b.modelProb, 1)} · placé le ${fmtDT(b.placedAt)}</div>` : `<div class="small muted">Placé le ${fmtDT(b.placedAt)}</div>`}
-      <div class="st">${['won', 'lost', 'void', 'cashout', 'pending'].map(k => `<button class="btn small" data-bid="${b.id}" data-st="${k}" ${b.status === k ? 'disabled style="opacity:.5"' : ''}>${ST[k]}</button>`).join('')}<button class="btn small danger" data-del="${b.id}">Suppr.</button></div></div>`;
+    const pl = b.status === 'pending' ? null : betPL(b);
+    h += `<details class="bet"><summary><div class="grow"><div><b>${esc(b.selection)}</b> <span class="muted">@ ${odd(b.odds)}</span></div><div class="muted small">${esc(b.match)} · ${eur(b.stake)}</div></div>
+      <div class="st-${b.status} right">${pl != null ? `<b>${pl > 0 ? '+' : ''}${eur(pl)}</b><br>` : ''}<small>${ST[b.status]}</small></div></summary>
+      <div class="st">${['won', 'lost', 'void', 'cashout', 'pending'].filter(k => k !== b.status).map(k => `<button class="btn small" data-bid="${b.id}" data-st="${k}">${ST[k]}</button>`).join('')}<button class="btn small danger" data-del="${b.id}">Supprimer</button></div>
+      <div class="muted small">${esc(b.market)}${b.bookmaker ? ' · ' + esc(b.bookmaker) : ''} · ${fmtDT(b.placedAt)}${b.modelProb != null ? ' · modèle ' + pct(b.modelProb) : ''}</div></details>`;
   }
+  const months = Object.entries(s.months).sort((a, b) => b[0].localeCompare(a[0]));
+  if (months.length) h += `<details class="card"><summary><b>Bilan par mois</b></summary><table><tr><th class="l">Mois</th><th>Paris</th><th>Misé</th><th>Résultat</th></tr>${months.map(([k, v]) => `<tr><td class="l">${k}</td><td>${v.n}</td><td>${eur(v.staked)}</td><td class="${v.pl > 0 ? 'pos' : v.pl < 0 ? 'neg' : ''}">${v.pl > 0 ? '+' : ''}${eur(v.pl)}</td></tr>`).join('')}</table></details>`;
   view.innerHTML = h;
   $('#addBet').onclick = () => openBetSheet();
-  view.querySelectorAll('[data-st]').forEach(b => b.onclick = async () => {
+  view.querySelectorAll('[data-st]').forEach(b => b.onclick = () => {
     const body = { status: b.dataset.st };
     if (b.dataset.st === 'cashout') { const v = prompt('Montant récupéré (€) ?'); if (v == null) return; body.payout = parseFloat(v.replace(',', '.')) || 0; }
     saveBets(getBets().map(x => (x.id === b.dataset.bid ? { ...x, ...body } : x))); renderBets();
   });
-  view.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => { if (confirm('Supprimer ce pari ?')) { saveBets(getBets().filter(x => x.id !== b.dataset.del)); renderBets(); } });
+  view.querySelectorAll('[data-del]').forEach(b => b.onclick = () => { if (confirm('Supprimer ce pari ?')) { saveBets(getBets().filter(x => x.id !== b.dataset.del)); renderBets(); } });
 }
 
 // ---------- Historique du modèle ----------
-async function renderHistory() {
-  setHeader('Historique du modèle', false);
-  view.innerHTML = '<div class="skeleton"></div>'.repeat(3);
-  const all = await getData('predictions.json', true);
-  const list = Object.values(all).sort((a, b) => b.ts - a.ts).slice(0, 300);
-  const s = predictionStats(all);
-  let h = `<div class="kpis">
-    <div class="kpi"><small>Matchs évalués</small><b>${s.n}</b></div>
-    <div class="kpi"><small>Réussite 1N2 modèle</small><b class="num">${s.n ? pct(s.model.hit / s.n) : '–'}</b><small>${s.model.hit}/${s.n}</small></div>
-    <div class="kpi"><small>Réussite 1N2 marché (favori)</small><b class="num">${s.market.n ? pct(s.market.hit / s.market.n) : '–'}</b><small>${s.market.hit}/${s.market.n}</small></div>
-    <div class="kpi"><small>Score de Brier (↓ = mieux)</small><b class="num">${s.n ? s.model.brier.toFixed(3) : '–'}</b><small>marché ${s.market.n ? s.market.brier.toFixed(3) : '–'}</small></div>
-    <div class="kpi"><small>+/- 2,5 buts</small><b class="num">${s.n ? pct(s.model.over25Hit / s.n) : '–'}</b></div>
-    <div class="kpi"><small>Les 2 marquent</small><b class="num">${s.n ? pct(s.model.bttsHit / s.n) : '–'}</b></div></div>`;
-  const rel = Object.entries(s.model.byRel || {});
-  if (rel.length) h += `<div class="card"><h3>Réussite par fiabilité</h3>${rel.map(([k, v]) => `<div class="row between"><span class="badge ${k}">${k}</span><span class="num">${pct(v.hit / v.n)} (${v.hit}/${v.n})</span></div>`).join('')}</div>`;
-  h += '<p class="muted small">Chaque prédiction est figée au coup d\'envoi (dernière version calculée avant). Pronostic modèle = issue la plus probable. Au moins 50 à 100 matchs sont nécessaires avant de tirer des conclusions.</p>';
-  if (!list.length) h += '<div class="empty">Aucune prédiction enregistrée pour l\'instant. Elles sont créées automatiquement pour chaque match à venir.</div>';
-  const lab = { home: '1', draw: 'N', away: '2' };
-  for (const p of list) {
-    const pick = ['home', 'draw', 'away'].reduce((a, k) => (p.model[k] > p.model[a] ? k : a), 'home');
-    let res = '<span class="muted">à venir</span>';
-    if (p.result && p.result.void) res = '<span class="muted">annulé/reporté</span>';
-    else if (p.result) {
-      const o = p.result.home > p.result.away ? 'home' : p.result.home === p.result.away ? 'draw' : 'away';
-      res = `<b class="num">${p.result.home}-${p.result.away}</b> ${o === pick ? '<span class="pos">✓</span>' : '<span class="neg">✗</span>'}`;
-    }
-    h += `<a class="match" href="#/match/${p.id}"><div class="meta"><span>${fmtDT(p.ts)}</span><span class="badge ${p.reliability}">${p.reliability}</span></div>
-      <div class="row"><span class="grow">${esc(p.home)} – ${esc(p.away)}</span>${res}</div>
-      <div class="small muted">Modèle : 1 ${pct(p.model.home)} · N ${pct(p.model.draw)} · 2 ${pct(p.model.away)} → <b>${lab[pick]}</b>${p.market && p.market.home ? ` · Marché : ${pct(p.market.home.avg)} / ${pct(p.market.draw && p.market.draw.avg)} / ${pct(p.market.away && p.market.away.avg)}` : ' · Marché : indisponible'}</div></a>`;
-  }
-  view.innerHTML = h;
-}
-
-// ---------- Statistiques du modèle ----------
 function predictionStats(all) {
   const done = Object.values(all).filter(p => p.result && !p.result.void && p.result.home != null);
   const argmax = (o) => ['home', 'draw', 'away'].reduce((a, k) => ((o[k] ?? -1) > (o[a] ?? -1) ? k : a), 'home');
   const outcome = (r) => (r.home > r.away ? 'home' : r.home === r.away ? 'draw' : 'away');
-  const s = { n: done.length, model: { hit: 0, brier: 0, over25Hit: 0, bttsHit: 0, byRel: {} }, market: { n: 0, hit: 0, brier: 0 } };
+  const s = { n: done.length, hit: 0, brier: 0, over25: 0, btts: 0, mn: 0, mhit: 0, byRel: {} };
   for (const p of done) {
-    const o = outcome(p.result);
-    if (argmax(p.model) === o) s.model.hit++;
-    s.model.brier += ['home', 'draw', 'away'].reduce((a, k) => a + ((p.model[k] || 0) - (k === o ? 1 : 0)) ** 2, 0);
-    if ((p.model.over25 >= 0.5) === (p.result.home + p.result.away > 2.5)) s.model.over25Hit++;
-    if ((p.model.btts >= 0.5) === (p.result.home > 0 && p.result.away > 0)) s.model.bttsHit++;
-    const rel = p.reliability || '?'; s.model.byRel[rel] = s.model.byRel[rel] || { n: 0, hit: 0 };
-    s.model.byRel[rel].n++; if (argmax(p.model) === o) s.model.byRel[rel].hit++;
+    const o = outcome(p.result), ok = argmax(p.model) === o;
+    if (ok) s.hit++;
+    s.brier += ['home', 'draw', 'away'].reduce((a, k) => a + ((p.model[k] || 0) - (k === o ? 1 : 0)) ** 2, 0);
+    if ((p.model.over25 >= 0.5) === (p.result.home + p.result.away > 2.5)) s.over25++;
+    if ((p.model.btts >= 0.5) === (p.result.home > 0 && p.result.away > 0)) s.btts++;
+    const rel = p.reliability || '?'; s.byRel[rel] = s.byRel[rel] || { n: 0, hit: 0 }; s.byRel[rel].n++; if (ok) s.byRel[rel].hit++;
     if (p.market && p.market.home && p.market.home.avg != null) {
-      const mp = { home: p.market.home.avg, draw: p.market.draw && p.market.draw.avg, away: p.market.away && p.market.away.avg };
-      s.market.n++; if (argmax(mp) === o) s.market.hit++;
-      s.market.brier += ['home', 'draw', 'away'].reduce((a, k) => a + ((mp[k] || 0) - (k === o ? 1 : 0)) ** 2, 0);
+      s.mn++; if (argmax({ home: p.market.home.avg, draw: p.market.draw && p.market.draw.avg, away: p.market.away && p.market.away.avg }) === o) s.mhit++;
     }
   }
-  if (s.n) s.model.brier /= s.n;
-  if (s.market.n) s.market.brier /= s.market.n;
+  if (s.n) s.brier /= s.n;
   return s;
+}
+
+async function renderHistory() {
+  setHeader('Mon modèle', false);
+  view.innerHTML = '<div class="skeleton"></div>'.repeat(3);
+  const all = await getData('predictions.json', true);
+  const s = predictionStats(all);
+  const list = Object.values(all).sort((a, b) => b.ts - a.ts).filter(p => p.result).slice(0, 200);
+  let h = `<div class="card">
+    <div class="big">${s.n ? pct(s.hit / s.n) : '–'}</div>
+    <div class="muted center small">de bons pronostics 1N2 sur ${s.n} match(s) joué(s)</div>
+    <div class="kv" style="margin-top:12px"><span>Favori du marché (pour comparer)</span><b>${s.mn ? pct(s.mhit / s.mn) : '–'}</b></div>
+    <div class="kv"><span>Plus/moins 2,5 buts</span><b>${s.n ? pct(s.over25 / s.n) : '–'}</b></div>
+    <div class="kv"><span>Les deux équipes marquent</span><b>${s.n ? pct(s.btts / s.n) : '–'}</b></div>
+    ${Object.entries(s.byRel).map(([k, v]) => `<div class="kv"><span>Fiabilité ${esc(k)}</span><b>${pct(v.hit / v.n)} (${v.hit}/${v.n})</b></div>`).join('')}
+  </div><p class="foot">Prédictions figées au coup d'envoi. Il faut 50 à 100 matchs avant de conclure.</p>`;
+  const lab = { home: '1', draw: 'N', away: '2' };
+  for (const p of list) {
+    const pick = ['home', 'draw', 'away'].reduce((a, k) => (p.model[k] > p.model[a] ? k : a), 'home');
+    let res = '<span class="muted">annulé</span>';
+    if (!p.result.void) { const o = p.result.home > p.result.away ? 'home' : p.result.home === p.result.away ? 'draw' : 'away'; res = `${p.result.home}-${p.result.away} ${o === pick ? '<span class="pos">✓</span>' : '<span class="neg">✗</span>'}`; }
+    h += `<div class="hrow"><div class="grow"><div>${esc(p.home)} – ${esc(p.away)}</div><div class="muted small">${fmtShort(p.ts)} · prono ${lab[pick]} (${pct(p.model[pick])})</div></div><b>${res}</b></div>`;
+  }
+  if (!list.length) h += '<div class="empty">Pas encore de match terminé à évaluer.</div>';
+  view.innerHTML = h;
 }
 
 // ---------- Réglages ----------
@@ -481,18 +479,18 @@ async function renderSettings() {
   const q = (d && d.quota) || {};
   view.innerHTML = `
     <div class="card"><h3>Limite de mise mensuelle</h3>
-      <div class="row"><input id="limit" inputmode="decimal" placeholder="ex. 100" value="${prefs.monthlyLimit || ''}"><button class="btn primary" id="saveLimit">OK</button></div>
-      <p class="muted small">Alerte à 80 % et au dépassement. Vide = aucune limite.</p></div>
+      <div class="row"><input id="limit" inputmode="decimal" placeholder="ex. 100 €" value="${prefs.monthlyLimit || ''}"><button class="btn primary" id="saveLimit">OK</button></div>
+      <p class="muted small">Alerte à 80 % et au dépassement.</p></div>
     <div class="card"><h3>Données</h3>
-      <p>Dernière mise à jour automatique : <b>${d && d.updatedAt ? fmtDT(d.updatedAt) : 'indisponible'}</b> (toutes les 2 h)</p>
-      <p>Crédits The Odds API restants ce mois : <b>${q.oddsRemaining != null ? q.oddsRemaining : 'indisponible'}</b></p>
+      <div class="kv"><span>Dernière mise à jour</span><b>${d && d.updatedAt ? fmtDT(d.updatedAt) : 'indisponible'}</b></div>
+      <div class="kv"><span>Crédits de cotes restants</span><b>${q.oddsRemaining != null ? q.oddsRemaining + ' / 500' : 'indisponible'}</b></div>
       ${d && d.errors && d.errors.length ? d.errors.map(e => `<div class="notice bad small">${esc(e)}</div>`).join('') : ''}
-      <p class="muted small">Sources gratuites : football-data.org (matchs, classement, face-à-face) et The Odds API (${esc(((d && d.bookmakers) || []).join(', '))}).</p></div>
-    <div class="card"><h3>Sauvegarde du journal</h3>
-      <p class="small muted">Ton journal et tes favoris sont stockés sur cet appareil uniquement. Exporte-les de temps en temps.</p>
-      <div class="row"><button class="btn" id="exp">Exporter</button><label class="btn" style="text-align:center">Importer<input type="file" id="imp" accept="application/json" hidden></label></div></div>
-    <div class="card"><h3>Jeu responsable</h3><p class="small">Les jeux d'argent comportent des risques : endettement, dépendance… Joueurs Info Service : 09 74 75 13 13 (appel non surtaxé). Interdit aux mineurs.</p></div>`;
-  $('#saveLimit').onclick = async () => { await savePrefs({ monthlyLimit: parseFloat($('#limit').value.replace(',', '.')) || 0 }); toast('Limite enregistrée'); };
+      <p class="muted small">Matchs, stats, compos et blessés : ESPN (source non officielle). Cotes : The Odds API.</p></div>
+    <div class="card"><h3>Sauvegarde</h3>
+      <p class="muted small">Ton journal est stocké sur cet appareil uniquement.</p>
+      <div class="row"><button class="btn grow" id="exp">Exporter</button><label class="btn grow center">Importer<input type="file" id="imp" accept="application/json" hidden></label></div></div>
+    <p class="foot">Jeu responsable : Joueurs Info Service 09 74 75 13 13. Interdit aux mineurs.</p>`;
+  $('#saveLimit').onclick = () => { savePrefs({ monthlyLimit: parseFloat($('#limit').value.replace(',', '.')) || 0 }); toast('Limite enregistrée'); };
   $('#exp').onclick = () => {
     const blob = new Blob([JSON.stringify({ bets: getBets(), prefs }, null, 1)], { type: 'application/json' });
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `pronofoot-sauvegarde-${dayKey(Date.now())}.json`; a.click();
@@ -502,14 +500,13 @@ async function renderSettings() {
       const j = JSON.parse(await e.target.files[0].text());
       if (!Array.isArray(j.bets)) throw new Error('Fichier invalide');
       if (!confirm(`Remplacer le journal actuel par ${j.bets.length} pari(s) ?`)) return;
-      saveBets(j.bets); if (j.prefs) { prefs = { ...prefs, ...j.prefs }; LS.set('prefs', prefs); }
+      saveBets(j.bets); if (j.prefs) savePrefs(j.prefs);
       toast('Sauvegarde importée'); renderSettings();
     } catch (err) { toast(err.message); }
   };
 }
 
 // ---------- Démarrage ----------
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
-loadPrefs().then(() => route());
-// Logo introuvable : on le masque proprement
 document.addEventListener('error', (e) => { if (e.target.tagName === 'IMG') e.target.style.visibility = 'hidden'; }, true);
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+loadPrefs(); route();
