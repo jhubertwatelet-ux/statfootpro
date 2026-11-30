@@ -1,59 +1,55 @@
 'use strict';
-// Sonde : vérifie ce que renvoie ESPN pour chaque compétition (structure, compos, blessés).
+// Sonde 3 : compos, blessés, calendrier d'équipe (ESPN)
 const fs = require('fs');
-const LEAGUES = ['fra.1', 'eng.1', 'esp.1', 'ger.1', 'ita.1', 'tur.1', 'uefa.champions', 'uefa.europa', 'uefa.europa.conf'];
+const LEAGUES = ['eng.1', 'ger.1', 'uefa.champions', 'tur.1'];
 const B = 'https://site.api.espn.com/apis/site/v2/sports/soccer';
 const shape = (o, d = 0) => {
   if (Array.isArray(o)) return o.length ? [shape(o[0], d + 1), `len=${o.length}`] : [];
-  if (o && typeof o === 'object') { if (d > 3) return '{…}'; const r = {}; for (const k of Object.keys(o).slice(0, 40)) r[k] = shape(o[k], d + 1); return r; }
-  return typeof o === 'string' ? o.slice(0, 40) : o;
+  if (o && typeof o === 'object') { if (d > 4) return '{…}'; const r = {}; for (const k of Object.keys(o).slice(0, 45)) r[k] = shape(o[k], d + 1); return r; }
+  return typeof o === 'string' ? o.slice(0, 50) : o;
 };
 async function get(url) {
-  try { const r = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0' } }); const t = await r.text(); let j = null; try { j = JSON.parse(t); } catch {} return { status: r.status, j, len: t.length }; }
+  try { const r = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0' } }); const t = await r.text(); let j = null; try { j = JSON.parse(t); } catch {} return { status: r.status, j }; }
   catch (e) { return { status: 'ERR ' + e.message }; }
 }
+const ymd = (d) => d.toISOString().slice(0, 10).replace(/-/g, '');
 (async () => {
   const out = {};
-  const ymd = (d) => d.toISOString().slice(0, 10).replace(/-/g, '');
-  const now = new Date();
   for (const lg of LEAGUES) {
     const o = out[lg] = {};
-    o.variants = {};
-    let sb = { j: null };
-    for (const [k, q] of Object.entries({ plain: '', day: `?dates=${ymd(now)}`, r7: `?dates=${ymd(new Date(now - 7 * 864e5))}-${ymd(new Date(+now + 7 * 864e5))}`, r7l100: `?dates=${ymd(new Date(now - 7 * 864e5))}-${ymd(new Date(+now + 7 * 864e5))}&limit=100`, r60l300: `?dates=${ymd(new Date(now - 60 * 864e5))}-${ymd(now)}&limit=300`, r150l200: `?dates=${ymd(new Date(now - 150 * 864e5))}-${ymd(now)}&limit=200` })) {
-      const r = await get(`${B}/${lg}/scoreboard${q}`);
-      o.variants[k] = { status: r.status, events: r.j && r.j.events && r.j.events.length, err: r.status !== 200 && r.j ? JSON.stringify(r.j).slice(0, 150) : undefined };
-      if (k === 'r7l100' && r.j && r.j.events) sb = r;
-      else if (k === 'r7' && r.j && r.j.events && !sb.j) sb = r;
+    let past = null;
+    for (let i = 1; i <= 10 && !past; i++) {
+      const r = await get(`${B}/${lg}/scoreboard?dates=${ymd(new Date(Date.now() - i * 864e5))}`);
+      past = r.j && r.j.events && r.j.events.find(e => e.status.type.completed);
     }
-    const evs = (sb.j && sb.j.events) || [];
-    if (lg === 'eng.1' || lg === 'uefa.champions') o.eventShape = shape(evs[0]);
-    const past = evs.filter(e => e.status && e.status.type && e.status.type.completed);
-    const fut = evs.filter(e => e.status && e.status.type && e.status.type.state === 'pre');
-    if (past[0]) {
-      const s = await get(`${B}/${lg}/summary?event=${past[0].id}`);
-      o.summaryPastKeys = s.j && Object.keys(s.j);
-      const ro = s.j && s.j.rosters;
-      o.rosterSample = ro && ro.map(t => ({ homeAway: t.homeAway, formation: t.formation, n: t.roster && t.roster.length, starters: t.roster && t.roster.filter(p => p.starter).length, p0: shape(t.roster && t.roster[0]) }));
-      if (lg === 'eng.1') { o.summaryShape = shape(s.j); o.injuriesPast = s.j && s.j.injuries; }
+    const plain = await get(`${B}/${lg}/scoreboard`);
+    const fut = plain.j && plain.j.events && plain.j.events.find(e => e.status.type.state === 'pre');
+    if (lg === 'eng.1') { o.eventShape = shape(past || fut); o.scoreboardTop = shape(plain.j && { leagues: plain.j.leagues, season: plain.j.season, day: plain.j.day }); }
+    if (past) {
+      const s = await get(`${B}/${lg}/summary?event=${past.id}`);
+      o.pastKeys = s.j && Object.keys(s.j);
+      o.pastRosters = s.j && s.j.rosters && s.j.rosters.map(t => ({ homeAway: t.homeAway, formation: t.formation, n: t.roster && t.roster.length, starters: t.roster && t.roster.filter(p => p.starter).length }));
+      if (lg === 'eng.1') { o.rosterTeamShape = shape(s.j && s.j.rosters && s.j.rosters[0]); o.h2hShape = shape(s.j && s.j.headToHeadGames); o.formShape = shape(s.j && s.j.boxscore && s.j.boxscore.form); o.injPast = shape(s.j && s.j.injuries); }
     }
-    if (fut[0]) {
-      const s = await get(`${B}/${lg}/summary?event=${fut[0].id}`);
-      o.summaryFutureKeys = s.j && Object.keys(s.j);
-      o.injuriesFuture = s.j && s.j.injuries && shape(s.j.injuries);
-      o.rostersFuture = s.j && s.j.rosters && s.j.rosters.map(t => t.roster && t.roster.length);
-      const tid = fut[0].competitions[0].competitors[0].team.id;
-      const inj1 = await get(`${B}/${lg}/teams/${tid}/injuries`);
-      o.teamInjuriesSite = { status: inj1.status, shape: shape(inj1.j) };
-      const inj2 = await get(`https://sports.core.api.espn.com/v2/sports/soccer/leagues/${lg}/teams/${tid}/injuries`);
-      o.teamInjuriesCore = { status: inj2.status, shape: shape(inj2.j) };
-      const tm = await get(`${B}/${lg}/teams/${tid}?enable=roster,injuries`);
-      o.teamRosterInj = { status: tm.status, keys: tm.j && tm.j.team && Object.keys(tm.j.team), athlete0: tm.j && tm.j.team && tm.j.team.athletes && shape(tm.j.team.athletes[0]) };
+    if (fut) {
+      o.futDate = fut.date;
+      const s = await get(`${B}/${lg}/summary?event=${fut.id}`);
+      o.futKeys = s.j && Object.keys(s.j);
+      o.futInjuries = shape(s.j && s.j.injuries);
+      o.futRosters = s.j && s.j.rosters && s.j.rosters.map(t => t.roster && t.roster.length);
+      o.futH2H = s.j && s.j.headToHeadGames && shape(s.j.headToHeadGames);
+      o.futForm = s.j && s.j.boxscore && shape(s.j.boxscore.form);
+      const tid = fut.competitions[0].competitors[0].team.id;
+      const sch = await get(`${B}/${lg}/teams/${tid}/schedule`);
+      o.teamSchedule = { status: sch.status, n: sch.j && sch.j.events && sch.j.events.length, ev0: lg === 'eng.1' ? shape(sch.j && sch.j.events && sch.j.events[0]) : undefined };
+      const sch2 = await get(`${B}/all/teams/${tid}/schedule`);
+      o.teamScheduleAll = { status: sch2.status, n: sch2.j && sch2.j.events && sch2.j.events.length };
+      const inj = await get(`https://sports.core.api.espn.com/v2/sports/soccer/leagues/${lg}/teams/${tid}/injuries`);
+      o.coreInjuries = { status: inj.status, shape: shape(inj.j) };
+      const tm = await get(`${B}/${lg}/teams/${tid}/roster`);
+      o.teamRoster = { status: tm.status, athlete0: shape(tm.j && tm.j.athletes && tm.j.athletes[0]) };
     }
-    const st = await get(`https://site.api.espn.com/apis/v2/sports/soccer/${lg}/standings`);
-    o.standings = { status: st.status, shape: lg === 'eng.1' ? shape(st.j) : (st.j && Object.keys(st.j)) };
   }
   fs.mkdirSync('probe', { recursive: true });
-  fs.writeFileSync('probe/espn.json', JSON.stringify(out, null, 1));
-  console.log('ok');
+  fs.writeFileSync('probe/espn3.json', JSON.stringify(out, null, 1));
 })();
