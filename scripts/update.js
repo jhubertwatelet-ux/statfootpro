@@ -197,7 +197,9 @@ function oddsBudgetToday() {
   const today = ymd(now);
   if (state.odds.day !== today) { state.odds.day = today; state.odds.spentToday = 0; }
   if (rem == null) return 6; // première utilisation : petit budget prudent
-  return Math.max(0, Math.floor((rem - ODDS_RESERVE) / days) - state.odds.spentToday);
+  // Plafond fixe de 500/30 par jour : on ne connaît pas la date de remise à zéro du compteur
+  const cap = Math.floor(ODDS_MONTHLY / 30);
+  return Math.max(0, Math.min(cap, Math.floor((rem - ODDS_RESERVE) / days)) - state.odds.spentToday);
 }
 
 // ---------- Programme principal ----------
@@ -231,6 +233,7 @@ async function run() {
   // 2) Cotes (budget réparti sur le mois)
   if (ODDS_KEY) {
     let budget = oddsBudgetToday();
+    var budgetSkipped = [];
     const order = leagueData.map(d => ({ d, next: Math.min(...d.fixtures.filter(f => f.status === 'NS' && f.ts > now).map(f => f.ts), Infinity) }))
       .filter(x => x.next < now + 36 * H).sort((a, b) => a.next - b.next);
     for (const { d, next } of order) {
@@ -238,13 +241,14 @@ async function run() {
       const age = c ? now - c.at : Infinity;
       const need = !c || age > 12 * H || (next - now < 6 * H && age > 4 * H);
       if (!need) continue;
-      if (budget < 2) { errors.push(`Cotes ${d.lg.name} : budget gratuit du jour atteint, dernières cotes conservées`); continue; }
+      if (budget < 2) { budgetSkipped.push(d.lg.name); continue; }
       try {
         const evs = await oddsApi(`/sports/${d.lg.oddsKey}/odds`, { markets: 'h2h,totals' });
         state.odds.list[d.lg.oddsKey] = { at: now, data: evs };
         budget -= 2; state.odds.spentToday = (state.odds.spentToday || 0) + 2;
       } catch (e) { errors.push(`Cotes ${d.lg.name} : ${e.message}`); }
     }
+    if (budgetSkipped.length) errors.push(`Budget gratuit du jour atteint : cotes de ${budgetSkipped.join(', ')} relevées plus tard (dernières cotes conservées)`);
   } else errors.push('Clé The Odds API absente (secret ODDS_API_KEY)');
 
   // 3) Détail par match (7 prochains jours + matchs en cours / juste terminés)
