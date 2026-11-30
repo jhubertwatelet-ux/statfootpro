@@ -35,11 +35,75 @@ function toast(msg, ms = 2600) {
   clearTimeout(toast._t); toast._t = setTimeout(() => { t.hidden = true; }, ms);
 }
 
-async function getData(path, force) {
-  const r = await fetch('data/' + path + (force ? '?t=' + Date.now() : ''), { cache: force ? 'no-store' : 'no-cache' });
-  if (r.status === 404) throw new Error('Données indisponibles (pas encore générées par la mise à jour automatique)');
-  if (!r.ok) throw new Error('Données indisponibles (erreur ' + r.status + ')');
-  return r.json();
+// Les données sont lues directement dans le dépôt GitHub (à jour dès chaque mise à jour, sans attendre la republication du site)
+const RAW = location.hostname.endsWith('github.io')
+  ? `https://raw.githubusercontent.com/${location.hostname.split('.')[0]}/${location.pathname.split('/')[1]}/main/docs/data/` : null;
+async function getData(path) {
+  const bust = '?t=' + Math.floor(Date.now() / 30000);
+  for (const base of [RAW, 'data/'].filter(Boolean)) {
+    try {
+      const r = await fetch(base + path + bust, { cache: 'no-store' });
+      if (r.ok) return await r.json();
+      if (r.status === 404 && base === 'data/') throw new Error('Données indisponibles (pas encore générées)');
+    } catch (e) { if (base === 'data/') throw new Error(e.message.startsWith('Données') ? e.message : 'Données indisponibles (hors ligne ?)'); }
+  }
+  throw new Error('Données indisponibles');
+}
+
+// ---------- Direct ESPN (scores, minute, compos) depuis le téléphone ----------
+const ESPN = 'https://site.api.espn.com/apis/site/v2/sports/soccer';
+function espnStatus(st) {
+  const t = (st && st.type) || {}, n = t.name || '';
+  if (/POSTPONED/.test(n)) return 'PST';
+  if (/CANCEL|ABANDON/.test(n)) return 'CANC';
+  if (t.state === 'pre') return 'NS';
+  if (t.state === 'in') return /HALF/.test(n) ? 'HT' : 'LIVE';
+  if (t.state === 'post') return t.completed ? 'FT' : 'CANC';
+  return null;
+}
+const scoreNum = (s) => (s == null ? null : typeof s === 'object' ? +(s.value ?? s.displayValue) : +s);
+function applyLive(m, comp) {
+  const st = espnStatus(comp.status); if (!st) return false;
+  const h = comp.competitors.find(c => c.homeAway === 'home'), a = comp.competitors.find(c => c.homeAway === 'away');
+  m.status = st; m.clock = comp.status && comp.status.displayClock || null;
+  if (st !== 'NS' && h && a) m.goals = { home: scoreNum(h.score), away: scoreNum(a.score) };
+  m.liveAt = Date.now();
+  return true;
+}
+const utcDay = (t) => new Date(t).toISOString().slice(0, 10).replace(/-/g, '');
+async function liveHome() {
+  if (!homeData) return;
+  const now = Date.now();
+  const hot = homeData.matches.filter(m => m.slug && (LIVE.includes(m.status) || (m.ts < now + 15 * 60e3 && m.ts > now - 4 * 3600e3 && m.status !== 'FT')));
+  const keys = [...new Set(hot.map(m => m.slug + '|' + utcDay(m.ts)))];
+  let changed = false;
+  await Promise.all(keys.map(async (k) => {
+    const [slug, day] = k.split('|');
+    try {
+      const j = await (await fetch(`${ESPN}/${slug}/scoreboard?dates=${day}`)).json();
+      for (const ev of j.events || []) { const m = homeData.matches.find(x => x.id === String(ev.id)); if (m && ev.competitions && applyLive(m, ev.competitions[0])) changed = true; }
+    } catch { /* ESPN injoignable : on garde les données du dépôt */ }
+  }));
+  if (changed && currentTab() === 'home' && !location.hash.startsWith('#/match')) drawHome();
+}
+async function liveMatch() {
+  const d = matchData; if (!d) return;
+  const f = d.fixture, now = Date.now();
+  if (!f.slug || f.status === 'FT' || f.ts - now > 110 * 60e3 || now - f.ts > 4 * 3600e3) return;
+  try {
+    const j = await (await fetch(`${ESPN}/${f.slug}/summary?event=${f.id}`)).json();
+    let changed = false;
+    const comp = j.header && j.header.competitions && j.header.competitions[0];
+    if (comp && applyLive(f, comp)) changed = true;
+    const ros = (j.rosters || []).filter(t => Array.isArray(t.roster) && t.roster.some(p => p.starter));
+    if (ros.length === 2 && !(d.lineups && d.lineups.available)) {
+      d.lineups = { available: true, live: true, checkedAt: Date.now(), teams: ros.map(t => ({ teamId: String(t.team.id), name: t.team.shortDisplayName || t.team.displayName, formation: t.formation,
+        startXI: t.roster.filter(p => p.starter).map(p => ({ name: p.athlete.displayName, number: p.jersey, pos: p.position && p.position.abbreviation })),
+        subs: t.roster.filter(p => !p.starter).map(p => ({ name: p.athlete.displayName, number: p.jersey, pos: p.position && p.position.abbreviation })) })) };
+      changed = true; toast('Compos publiées !');
+    }
+    if (changed && matchData === d) drawMatch();
+  } catch { /* ESPN injoignable */ }
 }
 function loadPrefs() { prefs = { ...prefs, ...LS.get('prefs', {}) }; }
 function savePrefs(patch) { Object.assign(prefs, patch); LS.set('prefs', prefs); }
@@ -74,7 +138,7 @@ $('#back').onclick = () => (history.length > 1 ? history.back() : (location.hash
 $('#refresh').onclick = () => route(true);
 
 async function route(force) {
-  clearTimers();
+  clearTimers(); timersMatch.forEach(t => clearInterval(t)); timersMatch = [];
   const h = location.hash || '#/';
   const m = h.match(/^#\/match\/([\w-]+)/);
   try {
@@ -98,6 +162,7 @@ async function renderHome(force) {
     homeData = await getData('matches.json', force);
   }
   drawHome();
+  liveHome(); timers.push(setInterval(() => { if (!document.hidden) liveHome(); }, 45e3));
 }
 
 function drawHome() {
@@ -146,7 +211,7 @@ function drawHome() {
 
 function matchRow(m, fav) {
   const live = LIVE.includes(m.status), done = DONE.includes(m.status);
-  const time = live ? '<span class="live">EN COURS</span>' : done ? '<span class="muted">Terminé</span>' : m.status === 'PST' ? '<span class="muted">Reporté</span>' : fmtTime(m.date);
+  const time = live ? `<span class="live">${esc(m.status === 'HT' ? 'MI-TEMPS' : m.clock || 'EN COURS')}</span>` : done ? '<span class="muted">Terminé</span>' : m.status === 'PST' ? '<span class="muted">Reporté</span>' : fmtTime(m.date);
   const o = m.odds;
   const sc = (s) => ((live || done) && m.goals && m.goals[s] != null ? `<b class="sc">${m.goals[s]}</b>` : '');
   const cell = (x, l) => `<span class="o"><small>${l}</small>${x && x.winamax ? odd(x.winamax) : '–'}</span>`;
@@ -174,7 +239,9 @@ async function renderMatch(id) {
   $('#refresh').classList.add('spin');
   matchData = await getData(`match/${id}.json`, true);
   drawMatch();
+  liveMatch(); timersMatch.push(setInterval(() => { if (!document.hidden) liveMatch(); }, 45e3));
 }
+let timersMatch = [];
 
 const TABS = [['essentiel', 'Essentiel'], ['paris', 'Paris'], ['compos', 'Compos'], ['stats', 'Stats']];
 
@@ -187,7 +254,7 @@ function drawMatch() {
   const team = (t) => `<div class="ht">${logo(t.logo, 'lg-l')}<div class="tn">${esc(t.name)}</div><button class="star ${favT(t) ? 'on' : ''}" data-team="${esc(t.id)}" data-name="${esc(t.name)}" aria-label="Équipe favorite">★</button></div>`;
   view.innerHTML = `<div class="hero">
       ${team(f.home)}
-      <div class="hmid">${live || done ? `<div class="score">${f.goals.home ?? ''}–${f.goals.away ?? ''}</div><div class="${live ? 'live' : 'muted'} small">${live ? 'EN COURS' : 'Terminé'}</div>` : `<div class="score">${fmtTime(f.date)}</div><div class="muted small">${esc(fmtDay(f.date))}</div>`}</div>
+      <div class="hmid">${live || done ? `<div class="score">${f.goals.home ?? ''}–${f.goals.away ?? ''}</div><div class="${live ? 'live' : 'muted'} small">${live ? esc(f.status === 'HT' ? 'MI-TEMPS' : f.clock || 'EN COURS') : 'Terminé'}</div>` : `<div class="score">${fmtTime(f.date)}</div><div class="muted small">${esc(fmtDay(f.date))}</div>`}</div>
       ${team(f.away)}
     </div>
     <div class="seg">${TABS.map(([k, l]) => `<button class="${state.matchTab === k ? 'on' : ''}" data-tab="${k}">${l}${k === 'compos' && d.lineups && d.lineups.available ? ' ✓' : ''}</button>`).join('')}</div>

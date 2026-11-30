@@ -217,7 +217,7 @@ async function run() {
     let ok = 0;
     for (const dd of days) {
       const day = ymd(now + dd * 864e5);
-      const ttl = dd < -1 ? 9999 : dd <= 1 ? 0.25 : 2;
+      const ttl = dd <= 1 ? 0.1 : 2;
       try {
         const list = await espn(`${ESPN}/${lg.slug}/scoreboard?dates=${day}`, ttl, evList(lg));
         for (const f of list) fixtures.set(f.id, f);
@@ -389,7 +389,7 @@ async function run() {
       }
       const h2hM = markets.find(x => x.market === 'h2h');
       outMatches.push({
-        id: f.id, date: f.date, ts: f.ts, status: f.status, leagueKey: lg.key, leagueName: lg.name, home: f.home, away: f.away, goals: f.goals,
+        id: f.id, date: f.date, ts: f.ts, status: f.status, leagueKey: lg.key, leagueName: lg.name, slug: lg.slug, home: f.home, away: f.away, goals: f.goals,
         hasWinamax: !!(ev && ev.bookmakers.some(b => b.key === 'winamax_fr')), odds: ev ? odds.h2hSummary(ev) : null,
         value: !!(h2hM && h2hM.outcomes.some(o => o.edge != null && o.edge >= 0.05)), alerts: alerts.length, lineups: !!lineups.available,
       });

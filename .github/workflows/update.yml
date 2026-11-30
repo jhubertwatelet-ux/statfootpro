@@ -1,19 +1,57 @@
 name: Mise à jour et publication
+# Deux modes :
+#  - "boucle" (lancée chaque heure) : met à jour les données toutes les 10 min pendant ~5 h 40.
+#    Le planificateur gratuit de GitHub est irrégulier : la boucle garantit des données fraîches.
+#  - "publication" (à chaque modification du code ou lancement manuel) : une mise à jour + publication du site.
 on:
   schedule:
-    - cron: '*/20 * * * *'   # toutes les 20 minutes (compos ≈ 1 h avant les matchs)
-  workflow_dispatch: {}       # bouton « Run workflow » pour lancer à la main
+    - cron: '7 * * * *'
+  workflow_dispatch: {}
   push:
     branches: [main]
 permissions:
   contents: write
   pages: write
   id-token: write
-concurrency:
-  group: update-data
-  cancel-in-progress: false
 jobs:
-  update:
+  boucle:
+    if: github.event_name == 'schedule'
+    concurrency:
+      group: boucle-donnees
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Mise à jour toutes les 10 minutes
+        env:
+          ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
+          LEAGUES: ${{ vars.LEAGUES }}
+        run: |
+          git config user.name "pronofoot-bot"
+          git config user.email "pronofoot-bot@users.noreply.github.com"
+          end=$(( $(date +%s) + 340*60 ))
+          while [ $(date +%s) -lt $end ]; do
+            git pull -q --rebase -X theirs origin main || git rebase --abort || true
+            node scripts/update.js || echo "échec de cette passe, on continue"
+            git add docs/data
+            if ! git diff --cached --quiet; then
+              git commit -q -m "Données $(date -u +'%Y-%m-%d %H:%M') UTC"
+              git pull -q --rebase -X theirs origin main && git push -q || echo "push raté, réessai au prochain tour"
+            fi
+            sleep 600
+          done
+
+  publication:
+    if: github.event_name != 'schedule'
+    concurrency:
+      group: publication
+      cancel-in-progress: true
     runs-on: ubuntu-latest
     timeout-minutes: 25
     environment:
@@ -31,21 +69,15 @@ jobs:
           ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
           LEAGUES: ${{ vars.LEAGUES }}
         run: node scripts/update.js
-      - name: Sauvegarder les données dans le dépôt
-        id: save
+      - name: Sauvegarder les données
         run: |
           git config user.name "pronofoot-bot"
           git config user.email "pronofoot-bot@users.noreply.github.com"
           git add docs/data
-          if git diff --cached --quiet; then echo "changed=false" >> $GITHUB_OUTPUT; else
-            git commit -m "Données $(date -u +'%Y-%m-%d %H:%M') UTC" && git pull --rebase -X theirs origin main && git push
-            echo "changed=true" >> $GITHUB_OUTPUT; fi
-      - if: steps.save.outputs.changed == 'true' || github.event_name != 'schedule'
-        uses: actions/configure-pages@v5
-      - if: steps.save.outputs.changed == 'true' || github.event_name != 'schedule'
-        uses: actions/upload-pages-artifact@v3
+          git diff --cached --quiet || (git commit -m "Données $(date -u +'%Y-%m-%d %H:%M') UTC" && git pull --rebase -X theirs origin main && git push)
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
         with:
           path: docs
-      - if: steps.save.outputs.changed == 'true' || github.event_name != 'schedule'
-        id: deploy
+      - id: deploy
         uses: actions/deploy-pages@v4
