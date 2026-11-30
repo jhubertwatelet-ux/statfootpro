@@ -416,7 +416,10 @@ async function run() {
 
   if (full) state.lastFull = now;
   outMatches.sort((a, b) => a.ts - b.ts);
-  writeJSON('matches.json', { matches: outMatches, leagues: LEAGUES.map(l => ({ key: l.key, name: l.name, short: l.short })), errors: [...new Set(errors)], updatedAt: now, quota: state.quota, bookmakers: BOOKMAKERS.split(',') });
+  // Vérifie qu'ESPN autorise les requêtes directes depuis le navigateur (CORS)
+  let cors = null;
+  try { const r = await fetch(`${ESPN}/eng.1/scoreboard`, { headers: { Origin: 'https://example.github.io' } }); cors = r.headers.get('access-control-allow-origin'); } catch { /* ignoré */ }
+  writeJSON('matches.json', { espnCors: cors, matches: outMatches, leagues: LEAGUES.map(l => ({ key: l.key, name: l.name, short: l.short })), errors: [...new Set(errors)], updatedAt: now, quota: state.quota, bookmakers: BOOKMAKERS.split(',') });
   writeJSON('predictions.json', predictions);
   writeJSON('_espn_state.json', state);
   console.log(`OK : ${outMatches.length} matchs, ${espnCalls} appels ESPN, ${errors.length} erreur(s)`, errors);

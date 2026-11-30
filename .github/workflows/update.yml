@@ -15,7 +15,7 @@ permissions:
   id-token: write
 jobs:
   boucle:
-    if: github.event_name == 'schedule'
+    if: github.event_name != 'push'
     concurrency:
       group: boucle-donnees
       cancel-in-progress: false
