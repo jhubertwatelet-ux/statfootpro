@@ -1,10 +1,30 @@
 {
  "fra.1": {
-  "scoreboard": {
-   "status": 400
-  },
-  "seasonRange": {
-   "status": 400
+  "variants": {
+   "plain": {
+    "status": 200,
+    "events": 3
+   },
+   "day": {
+    "status": 200,
+    "events": 0
+   },
+   "r7": {
+    "status": 400,
+    "err": "{\"code\":400,\"message\":\"Failed to get events endpoint.\"}"
+   },
+   "r7l100": {
+    "status": 400,
+    "err": "{\"code\":400,\"message\":\"Failed to get events endpoint.\"}"
+   },
+   "r60l300": {
+    "status": 400,
+    "err": "{\"code\":400,\"message\":\"Failed to get events endpoint.\"}"
+   },
+   "r150l200": {
+    "status": 400,
+    "err": "{\"code\":400,\"message\":\"Failed to get events endpoint.\"}"
+   }
   },
   "standings": {
    "status": 200,
@@ -20,11 +40,31 @@
   }
  },
  "eng.1": {
-  "scoreboard": {
-   "status": 400
-  },
-  "seasonRange": {
-   "status": 400
+  "variants": {
+   "plain": {
+    "status": 200,
+    "events": 1
+   },
+   "day": {
+    "status": 200,
+    "events": 0
+   },
+   "r7": {
+    "status": 400,
+    "err": "{\"code\":400,\"message\":\"Failed to get events endpoint.\"}"
+   },
+   "r7l100": {
+    "status": 400,
+    "err": "{\"code\":400,\"message\":\"Failed to get events endpoint.\"}"
+   },
+   "r60l300": {
+    "status": 400,
+    "err": "{\"code\":400,\"message\":\"Failed to get events endpoint.\"}"
+   },
+   "r150l200": {
+    "status": 400,
+    "err": "{\"code\":400,\"message\":\"Failed to get events endpoint.\"}"
+   }
   },
   "standings": {
    "status": 200,
@@ -82,11 +122,31 @@
   }
  },
  "esp.1": {
-  "scoreboard": {
-   "status": 400
-  },
-  "seasonRange": {
-   "status": 400
+  "variants": {
+   "plain": {
+    "status": 200,
+    "events": 1
+   },
+   "day": {
+    "status": 200,
+    "events": 1
+   },
+   "r7": {
+    "status": 400,
+    "err": "{\"code\":400,\"message\":\"Failed to get events endpoint.\"}"
+   },
+   "r7l100": {
+    "status": 400,
+    "err": "{\"code\":400,\"message\":\"Failed to get events endpoint.\"}"
+   },
+   "r60l300": {
+    "status": 400,
+    "err": "{\"code\":400,\"message\":\"Failed to get events endpoint.\"}"
+   },
+   "r150l200": {
+    "status": 400,
+    "err": "{\"code\":400,\"message\":\"Failed to get events endpoint.\"}"
+   }
   },
   "standings": {
    "status": 200,
@@ -102,11 +162,31 @@
   }
  },
  "ger.1": {
-  "scoreboard": {
-   "status": 400
-  },
-  "seasonRange": {
-   "status": 400
+  "variants": {
+   "plain": {
+    "status": 200,
+    "events": 3
+   },
+   "day": {
+    "status": 200,
+    "events": 0
+   },
+   "r7": {
+    "status": 400,
+    "err": "{\"code\":400,\"message\":\"Failed to get events endpoint.\"}"
+   },
+   "r7l100": {
+    "status": 400,
+    "err": "{\"code\":400,\"message\":\"Failed to get events endpoint.\"}"
+   },
+   "r60l300": {
+    "status": 400,
+    "err": "{\"code\":400,\"message\":\"Failed to get events endpoint.\"}"
+   },
+   "r150l200": {
+    "status": 400,
+    "err": "{\"code\":400,\"message\":\"Failed to get events endpoint.\"}"
+   }
   },
   "standings": {
    "status": 200,
@@ -122,11 +202,31 @@
   }
  },
  "ita.1": {
-  "scoreboard": {
-   "status": 400
-  },
-  "seasonRange": {
-   "status": 400
+  "variants": {
+   "plain": {
+    "status": 200,
+    "events": 2
+   },
+   "day": {
+    "status": 200,
+    "events": 2
+   },
+   "r7": {
+    "status": 400,
+    "err": "{\"code\":400,\"message\":\"Failed to get events endpoint.\"}"
+   },
+   "r7l100": {
+    "status": 400,
+    "err": "{\"code\":400,\"message\":\"Failed to get events endpoint.\"}"
+   },
+   "r60l300": {
+    "status": 400,
+    "err": "{\"code\":400,\"message\":\"Failed to get events endpoint.\"}"
+   },
+   "r150l200": {
+    "status": 400,
+    "err": "{\"code\":400,\"message\":\"Failed to get events endpoint.\"}"
+   }
   },
   "standings": {
    "status": 200,
@@ -142,11 +242,31 @@
   }
  },
  "tur.1": {
-  "scoreboard": {
-   "status": 400
-  },
-  "seasonRange": {
-   "status": 400
+  "variants": {
+   "plain": {
+    "status": 200,
+    "events": 2
+   },
+   "day": {
+    "status": 200,
+    "events": 2
+   },
+   "r7": {
+    "status": 400,
+    "err": "{\"code\":400,\"message\":\"Failed to get events endpoint.\"}"
+   },
+   "r7l100": {
+    "status": 400,
+    "err": "{\"code\":400,\"message\":\"Failed to get events endpoint.\"}"
+   },
+   "r60l300": {
+    "status": 400,
+    "err": "{\"code\":400,\"message\":\"Failed to get events endpoint.\"}"
+   },
+   "r150l200": {
+    "status": 400,
+    "err": "{\"code\":400,\"message\":\"Failed to get events endpoint.\"}"
+   }
   },
   "standings": {
    "status": 200,
@@ -162,11 +282,31 @@
   }
  },
  "uefa.champions": {
-  "scoreboard": {
-   "status": 400
-  },
-  "seasonRange": {
-   "status": 400
+  "variants": {
+   "plain": {
+    "status": 200,
+    "events": 9
+   },
+   "day": {
+    "status": 200,
+    "events": 0
+   },
+   "r7": {
+    "status": 400,
+    "err": "{\"code\":400,\"message\":\"Failed to get events endpoint.\"}"
+   },
+   "r7l100": {
+    "status": 400,
+    "err": "{\"code\":400,\"message\":\"Failed to get events endpoint.\"}"
+   },
+   "r60l300": {
+    "status": 400,
+    "err": "{\"code\":400,\"message\":\"Failed to get events endpoint.\"}"
+   },
+   "r150l200": {
+    "status": 400,
+    "err": "{\"code\":400,\"message\":\"Failed to get events endpoint.\"}"
+   }
   },
   "standings": {
    "status": 200,
@@ -182,11 +322,31 @@
   }
  },
  "uefa.europa": {
-  "scoreboard": {
-   "status": 400
-  },
-  "seasonRange": {
-   "status": 400
+  "variants": {
+   "plain": {
+    "status": 200,
+    "events": 18
+   },
+   "day": {
+    "status": 200,
+    "events": 0
+   },
+   "r7": {
+    "status": 400,
+    "err": "{\"code\":400,\"message\":\"Failed to get events endpoint.\"}"
+   },
+   "r7l100": {
+    "status": 400,
+    "err": "{\"code\":400,\"message\":\"Failed to get events endpoint.\"}"
+   },
+   "r60l300": {
+    "status": 400,
+    "err": "{\"code\":400,\"message\":\"Failed to get events endpoint.\"}"
+   },
+   "r150l200": {
+    "status": 400,
+    "err": "{\"code\":400,\"message\":\"Failed to get events endpoint.\"}"
+   }
   },
   "standings": {
    "status": 200,
@@ -202,11 +362,31 @@
   }
  },
  "uefa.europa.conf": {
-  "scoreboard": {
-   "status": 400
-  },
-  "seasonRange": {
-   "status": 400
+  "variants": {
+   "plain": {
+    "status": 200,
+    "events": 18
+   },
+   "day": {
+    "status": 200,
+    "events": 0
+   },
+   "r7": {
+    "status": 400,
+    "err": "{\"code\":400,\"message\":\"Failed to get events endpoint.\"}"
+   },
+   "r7l100": {
+    "status": 400,
+    "err": "{\"code\":400,\"message\":\"Failed to get events endpoint.\"}"
+   },
+   "r60l300": {
+    "status": 400,
+    "err": "{\"code\":400,\"message\":\"Failed to get events endpoint.\"}"
+   },
+   "r150l200": {
+    "status": 400,
+    "err": "{\"code\":400,\"message\":\"Failed to get events endpoint.\"}"
+   }
   },
   "standings": {
    "status": 200,
