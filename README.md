@@ -2,11 +2,12 @@
 
 App web installable (téléphone) + extension Chrome (ordinateur). **0 € par mois.**
 
-- **Données** : football-data.org (matchs, classement, forme, face-à-face) et The Odds API (cotes Winamax, Unibet, Betclic, PMU, NetBet). Deux clés gratuites, sans carte bancaire.
-- **Mise à jour automatique** toutes les 2 h par GitHub Actions (gratuit), publication sur GitHub Pages (gratuit).
+- **Données** : ESPN (matchs, résultats, classements, compos, blessés — source gratuite non officielle) et The Odds API (cotes Winamax, Unibet, Betclic, PMU, NetBet — 500 crédits/mois gratuits, répartis automatiquement sur le mois).
+- **Mise à jour automatique** toutes les 20 min par GitHub Actions (gratuit), publication sur GitHub Pages (gratuit).
 - **Modèle de Poisson**, probabilités du marché sans marge, écart, fiabilité, analyse courte, historique et taux de réussite.
 - **Journal de paris** et limite mensuelle, stockés sur ton appareil (pense à les exporter dans Réglages).
-- **Absent de la version gratuite** : compositions et blessés. Aucune source gratuite ne les fournit, l'app affiche « indisponible ».
+- **Compétitions** : Ligue des champions, Ligue Europa, Conference League, Premier League, LaLiga, Bundesliga, Serie A, Turquie, Ligue 1.
+- **Compos** (≈ 1 h avant) avec les **titulaires habituels absents** signalés, et **blessés** quand ESPN les publie.
 
 ## Mise en route (une seule fois)
 1. **Clés gratuites**
