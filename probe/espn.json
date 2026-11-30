@@ -1,0 +1,224 @@
+{
+ "fra.1": {
+  "scoreboard": {
+   "status": 400
+  },
+  "seasonRange": {
+   "status": 400
+  },
+  "standings": {
+   "status": 200,
+   "shape": [
+    "uid",
+    "id",
+    "name",
+    "abbreviation",
+    "children",
+    "season",
+    "seasons"
+   ]
+  }
+ },
+ "eng.1": {
+  "scoreboard": {
+   "status": 400
+  },
+  "seasonRange": {
+   "status": 400
+  },
+  "standings": {
+   "status": 200,
+   "shape": {
+    "uid": "s:600~l:700",
+    "id": "23",
+    "name": "English Premier League",
+    "abbreviation": "Premier League",
+    "children": [
+     {
+      "uid": "s:600~l:700~g:1",
+      "id": "1",
+      "name": "2026-27 English Premier League",
+      "abbreviation": "2026-2027",
+      "standings": {
+       "id": "0",
+       "name": "overall",
+       "displayName": "Standings",
+       "links": [
+        "{…}",
+        "len=1"
+       ],
+       "season": 2026,
+       "seasonType": 1,
+       "seasonDisplayName": "2026-27 English Premier League",
+       "entries": [
+        "{…}",
+        "len=20"
+       ]
+      }
+     },
+     "len=1"
+    ],
+    "season": {
+     "year": 2026,
+     "startDate": "2026-06-01T04:00Z",
+     "endDate": "2027-06-01T03:59Z",
+     "displayName": "2026-27 English Premier League"
+    },
+    "seasons": [
+     {
+      "year": 2026,
+      "startDate": "2026-06-01T04:00Z",
+      "endDate": "2027-06-01T03:59Z",
+      "displayName": "2026-27 English Premier League",
+      "types": [
+       "{…}",
+       "len=1"
+      ],
+      "seasonYears": "2026-27"
+     },
+     "len=25"
+    ]
+   }
+  }
+ },
+ "esp.1": {
+  "scoreboard": {
+   "status": 400
+  },
+  "seasonRange": {
+   "status": 400
+  },
+  "standings": {
+   "status": 200,
+   "shape": [
+    "uid",
+    "id",
+    "name",
+    "abbreviation",
+    "children",
+    "season",
+    "seasons"
+   ]
+  }
+ },
+ "ger.1": {
+  "scoreboard": {
+   "status": 400
+  },
+  "seasonRange": {
+   "status": 400
+  },
+  "standings": {
+   "status": 200,
+   "shape": [
+    "uid",
+    "id",
+    "name",
+    "abbreviation",
+    "children",
+    "season",
+    "seasons"
+   ]
+  }
+ },
+ "ita.1": {
+  "scoreboard": {
+   "status": 400
+  },
+  "seasonRange": {
+   "status": 400
+  },
+  "standings": {
+   "status": 200,
+   "shape": [
+    "uid",
+    "id",
+    "name",
+    "abbreviation",
+    "children",
+    "season",
+    "seasons"
+   ]
+  }
+ },
+ "tur.1": {
+  "scoreboard": {
+   "status": 400
+  },
+  "seasonRange": {
+   "status": 400
+  },
+  "standings": {
+   "status": 200,
+   "shape": [
+    "uid",
+    "id",
+    "name",
+    "abbreviation",
+    "children",
+    "season",
+    "seasons"
+   ]
+  }
+ },
+ "uefa.champions": {
+  "scoreboard": {
+   "status": 400
+  },
+  "seasonRange": {
+   "status": 400
+  },
+  "standings": {
+   "status": 200,
+   "shape": [
+    "uid",
+    "id",
+    "name",
+    "abbreviation",
+    "children",
+    "season",
+    "seasons"
+   ]
+  }
+ },
+ "uefa.europa": {
+  "scoreboard": {
+   "status": 400
+  },
+  "seasonRange": {
+   "status": 400
+  },
+  "standings": {
+   "status": 200,
+   "shape": [
+    "uid",
+    "id",
+    "name",
+    "abbreviation",
+    "children",
+    "season",
+    "seasons"
+   ]
+  }
+ },
+ "uefa.europa.conf": {
+  "scoreboard": {
+   "status": 400
+  },
+  "seasonRange": {
+   "status": 400
+  },
+  "standings": {
+   "status": 200,
+   "shape": [
+    "uid",
+    "id",
+    "name",
+    "abbreviation",
+    "children",
+    "season",
+    "seasons"
+   ]
+  }
+ }
+}
