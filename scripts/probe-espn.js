@@ -18,10 +18,14 @@ async function get(url) {
   const now = new Date();
   for (const lg of LEAGUES) {
     const o = out[lg] = {};
-    const sb = await get(`${B}/${lg}/scoreboard?dates=${ymd(new Date(now - 10 * 864e5))}-${ymd(new Date(+now + 10 * 864e5))}&limit=500`);
-    o.scoreboard = { status: sb.status, events: sb.j && sb.j.events && sb.j.events.length };
-    const season = await get(`${B}/${lg}/scoreboard?dates=${ymd(new Date(now - 150 * 864e5))}-${ymd(now)}&limit=1000`);
-    o.seasonRange = { status: season.status, events: season.j && season.j.events && season.j.events.length, first: season.j && season.j.events && season.j.events[0] && season.j.events[0].date };
+    o.variants = {};
+    let sb = { j: null };
+    for (const [k, q] of Object.entries({ plain: '', day: `?dates=${ymd(now)}`, r7: `?dates=${ymd(new Date(now - 7 * 864e5))}-${ymd(new Date(+now + 7 * 864e5))}`, r7l100: `?dates=${ymd(new Date(now - 7 * 864e5))}-${ymd(new Date(+now + 7 * 864e5))}&limit=100`, r60l300: `?dates=${ymd(new Date(now - 60 * 864e5))}-${ymd(now)}&limit=300`, r150l200: `?dates=${ymd(new Date(now - 150 * 864e5))}-${ymd(now)}&limit=200` })) {
+      const r = await get(`${B}/${lg}/scoreboard${q}`);
+      o.variants[k] = { status: r.status, events: r.j && r.j.events && r.j.events.length, err: r.status !== 200 && r.j ? JSON.stringify(r.j).slice(0, 150) : undefined };
+      if (k === 'r7l100' && r.j && r.j.events) sb = r;
+      else if (k === 'r7' && r.j && r.j.events && !sb.j) sb = r;
+    }
     const evs = (sb.j && sb.j.events) || [];
     if (lg === 'eng.1' || lg === 'uefa.champions') o.eventShape = shape(evs[0]);
     const past = evs.filter(e => e.status && e.status.type && e.status.type.completed);
