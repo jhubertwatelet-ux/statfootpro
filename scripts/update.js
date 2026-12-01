@@ -335,6 +335,17 @@ async function run() {
         delete errs.model;
       }
 
+      // Prono du modèle : issue la plus probable + score le plus probable cohérent avec cette issue
+      if (pred && matrix) {
+        const side = ['home', 'draw', 'away'].reduce((a, k) => (pred[k] > pred[a] ? k : a), 'home');
+        let best = null;
+        for (let i = 0; i <= 6; i++) for (let j = 0; j <= 6; j++) {
+          const o = i > j ? 'home' : i === j ? 'draw' : 'away';
+          if (o === side && (!best || matrix[i][j] > best.p)) best = { s: `${i}-${j}`, p: matrix[i][j] };
+        }
+        pred.prono = { side, prob: pred[side], score: best.s, scoreProb: best.p };
+      }
+
       // Cotes
       let markets = [];
       if (ev) {
@@ -448,6 +459,7 @@ async function run() {
         const prev = predictions[f.id] || {};
         predictions[f.id] = { ...prev, id: f.id, leagueKey: lg.key, date: f.date, ts: f.ts, home: f.home.name, away: f.away.name,
           model: { home: pred.home, draw: pred.draw, away: pred.away, over25: pred.over25, btts: pred.btts },
+          prono: pred.prono || null,
           market: m ? { home: mk('home'), draw: mk('draw'), away: mk('away') } : (prev.market || null), reliability: pred.reliability, savedAt: now };
       }
       const h2hM = markets.find(x => x.market === 'h2h');

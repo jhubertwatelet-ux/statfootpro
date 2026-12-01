@@ -335,6 +335,11 @@ function tabEssentiel() {
     <div class="pk-odd">${odd(d.pick.price)} <small>Winamax</small></div>
     <div class="kv"><span>Mon modèle</span><b>${pct(d.pick.model)}</b></div><div class="kv"><span>Marché</span><b>${pct(d.pick.marketAvg)}</b></div>
     <p class="muted small">Sélection automatique : probabilité du modèle ≥ 50 %, au moins 4 pts au-dessus du marché, cote entre 1,40 et 2,60, fiabilité moyenne ou forte, peu d'absences. Ce n'est jamais une garantie.</p></div>`;
+  if (p && p.prono) {
+    const t = pronoText({ model: p, prono: p.prono }, f.home.name, f.away.name);
+    h += `<div class="card prono-main"><h3>🔮 Prono du modèle</h3><div class="pm-who">${esc(t.who)}</div>
+      <div class="pm-score">${esc(t.score)}</div><div class="muted small">score le plus probable pour ce résultat · ${pct(p.prono.prob)} de chances pour l'issue</div></div>`;
+  }
   h += alertsBlock(true);
   if (p) {
     const col = (s, l, prob) => {
@@ -580,6 +585,13 @@ function renderBets() {
   view.querySelectorAll('[data-del]').forEach(b => b.onclick = () => { if (confirm('Supprimer ce pari ?')) { saveBets(getBets().filter(x => x.id !== b.dataset.del)); renderBets(); } });
 }
 
+// ---------- Prono du modèle ----------
+function pronoText(p, home, away) {
+  const side = p.prono ? p.prono.side : ['home', 'draw', 'away'].reduce((a, k) => (p.model[k] > p.model[a] ? k : a), 'home');
+  const who = side === 'home' ? `${home} gagne` : side === 'away' ? `${away} gagne` : 'Match nul';
+  return { side, who, score: p.prono && p.prono.score };
+}
+
 // ---------- Historique du modèle ----------
 function predictionStats(all) {
   const done = Object.values(all).filter(p => p.result && !p.result.void && p.result.home != null);
@@ -597,33 +609,50 @@ function predictionStats(all) {
       s.mn++; if (argmax({ home: p.market.home.avg, draw: p.market.draw && p.market.draw.avg, away: p.market.away && p.market.away.avg }) === o) s.mhit++;
     }
   }
+  s.exactN = done.filter(p => p.prono && p.prono.score).length;
+  s.exact = done.filter(p => p.prono && p.prono.score === `${p.result.home}-${p.result.away}`).length;
   if (s.n) s.brier /= s.n;
   return s;
 }
 
 async function renderHistory() {
-  setHeader('Mon modèle', false);
+  setHeader('Pronos du modèle', false);
   view.innerHTML = '<div class="skeleton"></div>'.repeat(3);
   const all = await getData('predictions.json', true);
   const s = predictionStats(all);
-  const list = Object.values(all).sort((a, b) => b.ts - a.ts).filter(p => p.result).slice(0, 200);
+  const mode = state.histMode || 'next';
+  const now = Date.now();
+  const list = Object.values(all).sort((a, b) => (mode === 'next' ? a.ts - b.ts : b.ts - a.ts))
+    .filter(p => (mode === 'next' ? !p.result && p.ts > now - 3 * 3600e3 : !!p.result)).slice(0, 150);
   let h = `<div class="card">
     <div class="big">${s.n ? pct(s.hit / s.n) : '–'}</div>
-    <div class="muted center small">de bons pronostics 1N2 sur ${s.n} match(s) joué(s)</div>
-    <div class="kv" style="margin-top:12px"><span>Favori du marché (pour comparer)</span><b>${s.mn ? pct(s.mhit / s.mn) : '–'}</b></div>
+    <div class="muted center">de bons pronos (vainqueur ou nul) sur ${s.n} match${s.n > 1 ? 's' : ''}</div>
+    <div class="kv" style="margin-top:14px"><span>🎯 Scores exacts</span><b>${s.exactN ? `${s.exact}/${s.exactN} (${pct(s.exact / s.exactN)})` : '–'}</b></div>
+    <div class="kv"><span>Favori des bookmakers (pour comparer)</span><b>${s.mn ? pct(s.mhit / s.mn) : '–'}</b></div>
     <div class="kv"><span>Plus/moins 2,5 buts</span><b>${s.n ? pct(s.over25 / s.n) : '–'}</b></div>
     <div class="kv"><span>Les deux équipes marquent</span><b>${s.n ? pct(s.btts / s.n) : '–'}</b></div>
-    ${Object.entries(s.byRel).map(([k, v]) => `<div class="kv"><span>Fiabilité ${esc(k)}</span><b>${pct(v.hit / v.n)} (${v.hit}/${v.n})</b></div>`).join('')}
-  </div><p class="foot">Prédictions figées au coup d'envoi. Il faut 50 à 100 matchs avant de conclure.</p>`;
-  const lab = { home: '1', draw: 'N', away: '2' };
+  </div>
+  <div class="teamtoggle"><button class="${mode === 'next' ? 'on' : ''}" data-hm="next">📅 À venir</button><button class="${mode === 'done' ? 'on' : ''}" data-hm="done">✅ Résultats</button></div>`;
   for (const p of list) {
-    const pick = ['home', 'draw', 'away'].reduce((a, k) => (p.model[k] > p.model[a] ? k : a), 'home');
-    let res = '<span class="muted">annulé</span>';
-    if (!p.result.void) { const o = p.result.home > p.result.away ? 'home' : p.result.home === p.result.away ? 'draw' : 'away'; res = `${p.result.home}-${p.result.away} ${o === pick ? '<span class="pos">✓</span>' : '<span class="neg">✗</span>'}`; }
-    h += `<div class="hrow"><div class="grow"><div>${esc(p.home)} – ${esc(p.away)}</div><div class="muted small">${fmtShort(p.ts)} · prono ${lab[pick]} (${pct(p.model[pick])})</div></div><b>${res}</b></div>`;
+    const t = pronoText(p, p.home, p.away);
+    let verdict = '';
+    if (p.result && p.result.void) verdict = '<div class="pv-res muted">Match annulé ou reporté</div>';
+    else if (p.result) {
+      const o = p.result.home > p.result.away ? 'home' : p.result.home === p.result.away ? 'draw' : 'away';
+      const exact = t.score && t.score === `${p.result.home}-${p.result.away}`;
+      verdict = `<div class="pv-res ${o === t.side ? 'ok' : 'ko'}"><span>Résultat <b>${p.result.home}-${p.result.away}</b></span>
+        <span class="vd">${exact ? '🎯 Score exact' : o === t.side ? '✅ Bon prono' : '❌ Raté'}</span></div>`;
+    }
+    h += `<a class="prono-card" href="#/match/${esc(p.id)}">
+      <div class="pc-top"><span class="muted">${fmtDT(p.ts)}</span>${p.reliability ? `<span class="badge ${p.reliability}">${p.reliability}</span>` : ''}</div>
+      <div class="pc-teams">${esc(p.home)} – ${esc(p.away)}</div>
+      <div class="pc-prono">🔮 <b>${esc(t.who)}</b> <span class="muted">(${pct(p.model[t.side])})</span>${t.score ? ` · score <b>${esc(t.score)}</b>` : ''}</div>
+      ${verdict}</a>`;
   }
-  if (!list.length) h += '<div class="empty">Pas encore de match terminé à évaluer.</div>';
+  if (!list.length) h += `<div class="empty">${mode === 'next' ? 'Aucun prono à venir pour le moment.' : 'Pas encore de match terminé à évaluer.'}</div>`;
+  h += '<p class="foot">Prono figé au coup d\'envoi. « Bon prono » = bon vainqueur (ou nul), même si le score n\'est pas exact.</p>';
   view.innerHTML = h;
+  view.querySelectorAll('[data-hm]').forEach(b => b.onclick = () => { state.histMode = b.dataset.hm; renderHistory(); });
 }
 
 // ---------- Réglages ----------

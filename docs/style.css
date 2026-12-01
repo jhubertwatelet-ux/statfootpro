@@ -310,3 +310,14 @@ header h1, .day, .league, .card h3, .ftitle, .lu-head, .pk-title, .utabs button,
 .fbar i { animation: grow .7s cubic-bezier(.2,.7,.2,1) both; transform-origin: left; }
 @keyframes grow { from { transform: scaleX(0); } to { transform: none; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+/* Pronos */
+.prono-card { display: block; background: var(--card); border-radius: 18px; padding: 16px; margin-bottom: 10px; animation: rise .35s ease both; }
+.pc-top { display: flex; justify-content: space-between; align-items: center; font-size: 14px; margin-bottom: 6px; }
+.pc-teams { font-family: 'Barlow Condensed', sans-serif; font-size: 20px; font-weight: 700; }
+.pc-prono { margin-top: 6px; font-size: 15.5px; }
+.pv-res { display: flex; justify-content: space-between; align-items: center; margin-top: 12px; padding: 10px 12px; border-radius: 12px; background: var(--card2); font-size: 15px; }
+.pv-res.ok { background: rgba(34,197,94,.12); } .pv-res.ok .vd { color: var(--win); font-weight: 700; }
+.pv-res.ko { background: rgba(244,63,94,.10); } .pv-res.ko .vd { color: var(--bad); font-weight: 700; }
+.prono-main { text-align: center; }
+.pm-who { font-family: 'Barlow Condensed', sans-serif; font-size: 26px; font-weight: 800; }
+.pm-score { font-family: 'Barlow Condensed', sans-serif; font-size: 44px; font-weight: 800; color: var(--accent); line-height: 1.1; margin: 2px 0 6px; }
