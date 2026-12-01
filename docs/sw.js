@@ -1,5 +1,5 @@
 // Service worker : fonctionne hors ligne avec les dernières données chargées.
-const VERSION = 'pf-free-v5';
+const VERSION = 'pf-free-v6';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'manifest.webmanifest', 'icons/icon-192.png'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(VERSION).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', (e) => {

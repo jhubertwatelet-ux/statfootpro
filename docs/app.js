@@ -372,9 +372,11 @@ function pitchRows(t) {
   const cat = (p) => { const a = P(p);
     if (/DM/.test(a)) return 2; if (/AM/.test(a)) return 4;
     if (/^(CB|CD|LB|RB|D|SW|LWB|RWB|LCB|RCB)/.test(a) || /B$/.test(a)) return 1;
+    if (/^(F|CF|ST|S)$/.test(a)) return 6; // avant-centre : toujours le plus avancé
     if (/^(F|CF|ST|S|LF|RF|LW|RW|W)/.test(a)) return 5; if (/M/.test(a)) return 3;
     return OPTA[p.place] || 3; };
-  const side = (p) => { const a = P(p); if (/(^L|-L$)/.test(a)) return 0; if (/(^R|-R$)/.test(a)) return 2; return { 3: 0, 11: 0, 2: 2, 7: 2 }[p.place] ?? 1; };
+  // 0 = couloir gauche, 1 = axe gauche, 2 = axe, 3 = axe droit, 4 = couloir droit
+  const side = (p) => { const a = P(p); if (/^L/.test(a)) return 0; if (/-L$/.test(a)) return 1; if (/^R/.test(a)) return 4; if (/-R$/.test(a)) return 3; return { 3: 0, 11: 0, 2: 4, 7: 4 }[p.place] ?? 2; };
   out.sort((a, b) => cat(a) - cat(b) || (a.place || 0) - (b.place || 0));
   let sizes = String(t.formation || '').split('-').map(Number).filter(n => n > 0);
   if (sizes.reduce((a, b) => a + b, 0) !== out.length) { const g = {}; out.forEach(p => { g[cat(p)] = (g[cat(p)] || 0) + 1; }); sizes = Object.keys(g).sort().map(k => g[k]); }
