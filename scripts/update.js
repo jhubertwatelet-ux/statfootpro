@@ -16,15 +16,15 @@ const ODDS_MONTHLY = +(process.env.ODDS_MONTHLY_CREDITS || 500);
 const ODDS_RESERVE = 20;
 
 const ALL = {
-  ucl: { slug: 'uefa.champions', name: 'Ligue des champions', short: 'LDC', emoji: '⭐', oddsKey: 'soccer_uefa_champs_league' },
-  uel: { slug: 'uefa.europa', name: 'Ligue Europa', short: 'Europa', emoji: '🟠', oddsKey: 'soccer_uefa_europa_league' },
-  uecl: { slug: 'uefa.europa.conf', name: 'Conference League', short: 'Conférence', emoji: '🟢', oddsKey: 'soccer_uefa_europa_conference_league' },
   ligue1: { slug: 'fra.1', name: 'Ligue 1', short: 'Ligue 1', emoji: '🇫🇷', oddsKey: 'soccer_france_ligue_one' },
   epl: { slug: 'eng.1', name: 'Premier League', short: 'Premier League', emoji: '🇬🇧', oddsKey: 'soccer_epl' },
   laliga: { slug: 'esp.1', name: 'LaLiga', short: 'LaLiga', emoji: '🇪🇸', oddsKey: 'soccer_spain_la_liga' },
   bundesliga: { slug: 'ger.1', name: 'Bundesliga', short: 'Bundesliga', emoji: '🇩🇪', oddsKey: 'soccer_germany_bundesliga' },
   seriea: { slug: 'ita.1', name: 'Serie A', short: 'Serie A', emoji: '🇮🇹', oddsKey: 'soccer_italy_serie_a' },
   turquie: { slug: 'tur.1', name: 'Süper Lig (Turquie)', short: 'Turquie', emoji: '🇹🇷', oddsKey: 'soccer_turkey_super_league' },
+  ucl: { slug: 'uefa.champions', name: 'Ligue des champions', short: 'LDC', emoji: '⭐', oddsKey: 'soccer_uefa_champs_league' },
+  uel: { slug: 'uefa.europa', name: 'Ligue Europa', short: 'Europa', emoji: '🟠', oddsKey: 'soccer_uefa_europa_league' },
+  uecl: { slug: 'uefa.europa.conf', name: 'Conference League', short: 'Conférence', emoji: '🟢', oddsKey: 'soccer_uefa_europa_conference_league' },
   cdf: { slug: 'fra.coupe_de_france', name: 'Coupe de France', short: 'Coupe de France', emoji: '🏆', cup: true, oddsKey: 'soccer_france_coupe_de_france' },
   facup: { slug: 'eng.fa', name: 'FA Cup (Angleterre)', short: 'FA Cup', emoji: '🏆', cup: true, oddsKey: 'soccer_fa_cup' },
   eflcup: { slug: 'eng.league_cup', name: 'Coupe de la Ligue anglaise', short: 'League Cup', emoji: '🏆', cup: true, oddsKey: 'soccer_england_efl_cup' },
@@ -278,6 +278,7 @@ async function run() {
   } else errors.push('Clé The Odds API absente (secret ODDS_API_KEY)');
 
   // 3) Détail par match (7 prochains jours + matchs en cours / juste terminés)
+  const teamHist = {}; // équipe -> matchs terminés (toutes compétitions suivies, avec la bonne compétition)
   for (const { lg, fixtures } of leagueData) {
     const window = fixtures.filter(f => f.ts > now - 3 * 864e5 && f.ts < now + 8 * 864e5);
     const upcoming = window.filter(f => f.ts > now - 3 * H && f.ts < now + 7 * 864e5);
@@ -293,12 +294,20 @@ async function run() {
       } catch { /* ignoré */ }
       try {
         allComps[tid] = await espn(`${ESPN}/all/teams/${tid}/schedule`, 6, (j) => (j.events || [])
-          .map(ev => simplify(ev, { key: 'all', name: (ev.league && ev.league.name) || (ev.seasonType && ev.seasonType.name) || '', slug: lg.slug }))
+          .map(ev => simplify(ev, { key: 'all', name: (ev.league && ev.league.name) || (ev.seasonType && ev.seasonType.name) || '', slug: null }))
           .filter(f => f && f.status === 'FT').sort((a, b) => b.ts - a.ts).slice(0, 12));
       } catch { allComps[tid] = null; }
     }
     for (const f of fixtures) if (f.status === 'FT') finishedMap.set(f.id, f);
     const finished = [...finishedMap.values()].sort((a, b) => b.ts - a.ts);
+    for (const m of finished) for (const t of [m.home.id, m.away.id]) { (teamHist[t] = teamHist[t] || new Map()).set(m.id, m); }
+    // Tous les matchs connus d'une équipe, du plus récent au plus ancien
+    const allOf = (tid) => {
+      const mp = new Map();
+      for (const m of allComps[tid] || []) mp.set(m.id, m);
+      for (const m of (teamHist[tid] ? teamHist[tid].values() : [])) mp.set(m.id, m); // priorité aux versions avec la compétition connue
+      return [...mp.values()].sort((a, b) => b.ts - a.ts);
+    };
     let standings = null;
     try { standings = await espn(`https://site.api.espn.com/apis/v2/sports/soccer/${lg.slug}/standings`, 6, parseStandings); } catch { /* ignoré */ }
     const table = buildTable(finished, standings);
@@ -310,7 +319,7 @@ async function run() {
     for (const f of window) {
       const ev = map.get(f.id);
       const errs = {};
-      const pastOf = (tid) => (allComps[tid] || finished.filter(m => m.home.id === tid || m.away.id === tid)).filter(m => m.ts < f.ts && m.id !== f.id);
+      const pastOf = (tid) => allOf(tid).filter(m => m.ts < f.ts && m.id !== f.id);
       const ph = pastOf(f.home.id), pa = pastOf(f.away.id);
       const form = { home5: formStats(f.home.id, ph, 5), home10: formStats(f.home.id, ph, 10), away5: formStats(f.away.id, pa, 5), away10: formStats(f.away.id, pa, 10) };
       const rows = { home: table && table.find(r => r.team.id === f.home.id), away: table && table.find(r => r.team.id === f.away.id) };
@@ -374,10 +383,10 @@ async function run() {
       const history = {};
       if (f.status === 'NS' || lineups.available) {
         for (const t of [f.home, f.away]) {
-          const last3 = finished.filter(m => (m.home.id === t.id || m.away.id === t.id) && m.ts < f.ts).slice(0, 3);
+          const last3 = allOf(t.id).filter(m => m.slug && m.ts < f.ts && m.id !== f.id).slice(0, 3);
           history[t.id] = [];
           for (const m of last3) {
-            try { const sh = await pastSheet(lg.slug, m.id); if (sh[t.id]) history[t.id].push({ m, sheet: sh[t.id] }); } catch { /* ignoré */ }
+            try { const sh = await pastSheet(m.slug, m.id); if (sh[t.id]) history[t.id].push({ m, sheet: sh[t.id] }); } catch { /* ignoré */ }
           }
         }
       }

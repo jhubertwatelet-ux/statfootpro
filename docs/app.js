@@ -274,11 +274,11 @@ function drawMatch() {
   setHeader(f.leagueName, true);
   const live = LIVE.includes(f.status), done = DONE.includes(f.status);
   const favT = (t) => prefs.favTeams.includes(String(t.id));
-  const team = (t) => `<div class="ht">${logo(t.logo, 'lg-l')}<div class="tn">${esc(t.name)}</div><button class="star ${favT(t) ? 'on' : ''}" data-team="${esc(t.id)}" data-name="${esc(t.name)}" aria-label="Équipe favorite">★</button></div>`;
+  const team = (t, where) => `<div class="ht">${logo(t.logo, 'lg-l')}<div class="tn">${esc(t.name)}</div><div class="where">${where}</div><button class="star ${favT(t) ? 'on' : ''}" data-team="${esc(t.id)}" data-name="${esc(t.name)}" aria-label="Équipe favorite">★</button></div>`;
   view.innerHTML = `<div class="hero">
-      ${team(f.home)}
+      ${team(f.home, '🏠 Domicile')}
       <div class="hmid">${live || done ? `<div class="score ${f.flashUntil && Date.now() < f.flashUntil ? 'flash' : ''}">${f.goals.home ?? ''}<span>–</span>${f.goals.away ?? ''}</div><div class="${live ? 'live' : 'muted'}">${live ? '● ' + esc(f.status === 'HT' ? 'Mi-temps' : f.clock || 'En cours') : 'Terminé'}</div>` : `<div class="score">${fmtTime(f.date)}</div><div class="muted">${esc(fmtDay(f.date))}</div>`}</div>
-      ${team(f.away)}
+      ${team(f.away, '✈️ Extérieur')}
     </div>
     ${(f.events || []).length ? `<div class="evs">${['home', 'away'].map(k => `<div class="${k}">${f.events.filter(e => e.team === String(f[k].id)).map(e => `<div>${e.red ? '🟥' : '⚽'} ${esc(e.who)}${e.pen ? ' (pén.)' : ''}${e.og ? ' (csc)' : ''} <span class="muted">${esc(e.min)}</span></div>`).join('')}</div>`).join('')}</div>` : ''}
     ${live ? `<div class="ago">Score vérifié <span id="ago">${f.liveAt ? agoText(f.liveAt) : '…'}</span> · source ESPN</div>` : ''}
@@ -354,7 +354,13 @@ function tabEssentiel() {
       <div class="p3">${col('home', esc(f.home.name), p.home)}${col('draw', 'Nul', p.draw)}${col('away', esc(f.away.name), p.away)}</div>
       <div class="muted small center" style="margin-top:8px">Cote Winamax en bas · encadré rouge = le modèle voit ≥ 5 pts de plus que le marché (jamais affiché si la fiabilité est faible)</div>
     </div>`;
-  } else h += `<div class="card"><h3>Mon modèle</h3><p class="muted">Indisponible${d.errors && d.errors.model ? ' : ' + esc(d.errors.model) : ''}.</p></div>`;
+  } else {
+    // Pas de modèle : on affiche quand même les cotes et l'avis du marché
+    const col = (side, l) => { const o = out(side), wx = o && o.books.find(b => b.key === 'winamax_fr');
+      return `<div class="pc"><div class="pl">${l}</div><div class="pv">${o && o.marketAvg != null ? pct(o.marketAvg) : '–'}</div><div class="pm">selon le marché</div><div class="po">${wx ? odd(wx.price) : '–'}</div></div>`; };
+    h += `<div class="card"><h3>Cotes Winamax</h3>${h2h ? `<div class="p3">${col('home', esc(f.home.name))}${col('draw', 'Nul')}${col('away', esc(f.away.name))}</div>` : '<p class="muted">Cotes pas encore relevées.</p>'}
+      <p class="muted small" style="margin-top:10px">Mon modèle : indisponible${d.errors && d.errors.model ? ' (' + esc(d.errors.model.toLowerCase()) + ')' : ''}.</p></div>`;
+  }
   if (d.analysis && d.analysis.length) h += `<div class="card"><h3>En bref</h3><ul class="analysis">${d.analysis.map(l => `<li class="${l.type}">${esc(l.text)}</li>`).join('')}</ul></div>`;
   if (p) h += `<div class="card"><div class="kv"><span>Buts attendus</span><b>${p.xgHome.toFixed(1).replace('.', ',')} – ${p.xgAway.toFixed(1).replace('.', ',')}</b></div>
     <div class="kv"><span>Plus de 2,5 buts</span><b>${pct(p.over25)}</b></div><div class="kv"><span>Les deux équipes marquent</span><b>${pct(p.btts)}</b></div>
