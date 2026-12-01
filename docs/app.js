@@ -437,7 +437,7 @@ function pitchRows(t) {
 function pitchHTML(t, injuredNames) {
   const rows = pitchRows(t).reverse(); // attaque en haut, gardien en bas
   return `<div class="pitch"><div class="pl-box top"></div><div class="pl-mid"></div><div class="pl-box bot"></div>
-    ${rows.map(r => `<div class="prow">${r.map(p => `<div class="pp ${p.out ? 'out' : ''}">${jersey(t.color, p.number, p.out)}<div class="pn">${esc(lastName(p))}</div>${p.out ? '<div class="ptag">absent</div>' : ''}</div>`).join('')}</div>`).join('')}
+    ${rows.map(r => `<div class="prow">${r.map(p => `<div class="pp ${p.out ? 'out' : ''}"><div class="jw">${jersey(t.color, p.number, p.out)}${p.icons ? `<div class="picons">${p.icons}</div>` : ''}</div><div class="pn">${esc(lastName(p))}</div>${p.out ? '<div class="ptag">absent</div>' : p.tag ? `<div class="ptag ${p.tagCls || ''}">${esc(p.tag)}</div>` : ''}</div>`).join('')}</div>`).join('')}
   </div>`;
 }
 const lastName = (p) => { const n = p.short || p.name || ''; const parts = n.split(' '); return parts.length > 1 && parts[0].endsWith('.') ? parts.slice(1).join(' ') : n; };
@@ -524,53 +524,104 @@ function tabStats() {
   return h;
 }
 
+const LEAGUE_FR = { 'UEFA Champions League': 'Ligue des champions', 'UEFA Europa League': 'Ligue Europa', 'UEFA Conference League': 'Conference League', 'UEFA Europa Conference League': 'Conference League',
+  'German DFB Pokal': "Coupe d'Allemagne", 'Spanish Copa del Rey': 'Coupe du Roi', 'English FA Cup': 'FA Cup', 'English Carabao Cup': 'Coupe de la Ligue anglaise', 'Coupe de France': 'Coupe de France', 'Italian Coppa Italia': "Coupe d'Italie" };
+const leagueFr = (n) => LEAGUE_FR[n] || String(n || '').replace(/^(German|English|Spanish|Italian|French|Turkish|Portuguese|Dutch) /, '').replace(/^LALIGA$/i, 'LaLiga');
+
 // ---------- Match passé (détail lu directement chez ESPN) ----------
 async function renderPast(id, slugs) {
   setHeader('Match', true);
   view.innerHTML = '<div class="skeleton" style="height:150px"></div>' + '<div class="skeleton"></div>'.repeat(3);
-  let j = null;
-  for (const sl of [...new Set([...slugs, 'all'])]) {
-    try { const r = await fetch(`${ESPN}/${sl}/summary?event=${id}`); if (r.ok) { const x = await r.json(); if (x.header) { j = x; break; } } } catch { /* essai suivant */ }
-  }
+  const get = async (url) => { try { const r = await fetch(url); return r.ok ? await r.json() : null; } catch { return null; } };
+  let j = null, slug = null;
+  for (const sl of [...new Set([...slugs, 'all'])]) { const x = await get(`${ESPN}/${sl}/summary?event=${id}`); if (x && x.header) { j = x; slug = sl; break; } }
   if (!j) { view.innerHTML = '<div class="card"><p>Détail de ce match indisponible chez ESPN.</p></div>'; return; }
+  if (j.header.league && j.header.league.slug) slug = j.header.league.slug;
   const comp = j.header.competitions[0];
   const side = (k) => comp.competitors.find(c => c.homeAway === k);
   const H = side('home'), A = side('away');
   const tl = (c) => (c.team.logos && c.team.logos[0] && c.team.logos[0].href) || c.team.logo || '';
   const nm = (c) => c.team.shortDisplayName || c.team.displayName;
-  setHeader((j.header.league && j.header.league.name) || 'Match', true);
+  setHeader(leagueFr(j.header.league && j.header.league.name) || 'Match', true);
   const venue = j.gameInfo && j.gameInfo.venue;
+  const sH = +H.score, sA = +A.score;
+
+  // Événements
+  const evs = (j.keyEvents || []).filter(e => e.scoringPlay || /card|penalty/i.test((e.type && e.type.text) || ''));
+  const who = (e, k = 0) => (e.participants && e.participants[k] && e.participants[k].athlete && e.participants[k].athlete.displayName) || '';
+  const goals = evs.filter(e => e.scoringPlay);
+  const cards = {}; // joueur -> 'yellow' | 'red'
+  for (const e of evs) { const t = (e.type && e.type.text) || ''; if (/card/i.test(t)) cards[who(e)] = /red/i.test(t) ? 'red' : (cards[who(e)] === 'yellow' && /yellow/i.test(t) ? 'red' : 'yellow'); }
+  const scorers = {}; for (const e of goals) if (!/own goal/i.test((e.type && e.type.text) || '')) scorers[who(e)] = (scorers[who(e)] || 0) + 1;
+  // Remplacements et blessures (commentaire ESPN : « X replaces Y because of an injury »)
+  const subs = {}, injured = {};
+  for (const c of j.commentary || []) {
+    const m = /Substitution, .+?\. (.+?) replaces (.+?)(?: because of an injury)?\.\s*$/.exec(c.text || '');
+    if (m) { subs[m[2]] = (c.time && c.time.displayValue) || ''; if (/because of an injury/.test(c.text)) injured[m[2]] = true; }
+  }
+
+  // Statistiques
+  const bt = (j.boxscore && j.boxscore.teams) || [];
+  const st = (c) => { const t = bt.find(x => String(x.team.id) === String(c.team.id)); return Object.fromEntries(((t && t.statistics) || []).map(x => [x.name, x.displayValue])); };
+  const stH = st(H), stA = st(A);
+
+  // Résumé en français, construit uniquement à partir des données du match
+  const res = sH > sA ? `${nm(H)} bat ${nm(A)} ${sH}-${sA}` : sH < sA ? `${nm(A)} s'impose ${sA}-${sH} chez ${nm(H)}` : `${nm(H)} et ${nm(A)} se quittent sur un nul ${sH}-${sA}`;
+  const parts = [`${res}${venue && venue.fullName ? ` (${venue.fullName})` : ''}.`];
+  if (goals.length) parts.push('Buts : ' + goals.map(e => `${who(e)} ${(e.clock && e.clock.displayValue) || ''}${/own goal/i.test(e.type.text) ? ' (csc)' : /penalty/i.test(e.type.text) ? ' (pén.)' : ''}`).join(', ') + '.');
+  if (stH.possessionPct && stA.possessionPct) parts.push(`Possession ${stH.possessionPct} % – ${stA.possessionPct} %${stH.totalShots ? `, tirs ${stH.totalShots} – ${stA.totalShots}` : ''}${stH.shotsOnTarget ? ` (cadrés ${stH.shotsOnTarget} – ${stA.shotsOnTarget})` : ''}.`);
+  const nY = Object.values(cards).filter(c => c === 'yellow').length, nR = Object.values(cards).filter(c => c === 'red').length;
+  if (nY || nR) parts.push(`${nY ? nY + ' carton' + (nY > 1 ? 's' : '') + ' jaune' + (nY > 1 ? 's' : '') : ''}${nY && nR ? ', ' : ''}${nR ? nR + ' carton' + (nR > 1 ? 's' : '') + ' rouge' + (nR > 1 ? 's' : '') : ''}.`);
+  const inj = Object.keys(injured); if (inj.length) parts.push(`Sorti${inj.length > 1 ? 's' : ''} sur blessure : ${inj.join(', ')}.`);
+
   let h = `<div class="hero"><div class="ht">${logo(tl(H), 'lg-l')}<div class="tn">${esc(nm(H))}</div><div class="where">🏟️ Domicile</div></div>
     <div class="hmid"><div class="score">${esc(H.score ?? '')}<span>–</span>${esc(A.score ?? '')}</div><div class="muted">${esc(fmtDay(comp.date))}</div></div>
     <div class="ht">${logo(tl(A), 'lg-l')}<div class="tn">${esc(nm(A))}</div><div class="where">✈️ Extérieur</div></div></div>`;
   if (venue) h += `<p class="foot">🏟️ ${esc([venue.fullName, venue.address && venue.address.city].filter(Boolean).join(', '))}${j.gameInfo.attendance ? ' · ' + j.gameInfo.attendance.toLocaleString('fr-FR') + ' spectateurs' : ''}</p>`;
-  // Résumé
-  const art = j.article || (j.news && j.news.articles && j.news.articles[0]);
-  if (art && (art.headline || art.description)) h += `<div class="card"><h3>Résumé</h3><p style="margin:0 0 6px"><b>${esc(art.headline || '')}</b></p>${art.description ? `<p class="muted" style="margin:0">${esc(art.description)}</p>` : ''}<p class="muted small" style="margin:8px 0 0">Source : ESPN (en anglais)</p></div>`;
-  // Buts et cartons
-  const evs = (j.keyEvents || []).filter(e => e.scoringPlay || /card|penalty/i.test((e.type && e.type.text) || ''));
+  h += `<div class="card"><h3>Résumé</h3><p style="margin:0">${esc(parts.join(' '))}</p></div>`;
   if (evs.length) h += `<div class="card"><h3>Buts et cartons</h3>${evs.map(e => {
     const t = (e.type && e.type.text) || '', home = e.team && String(e.team.id) === String(H.team.id);
     const ic = e.scoringPlay ? '⚽' : /red/i.test(t) ? '🟥' : /yellow/i.test(t) ? '🟨' : '•';
-    const who = (e.participants && e.participants[0] && e.participants[0].athlete && e.participants[0].athlete.displayName) || '';
     const extra = /own goal/i.test(t) ? ' (csc)' : /penalty/i.test(t) && e.scoringPlay ? ' (pén.)' : '';
-    return `<div class="tl ${home ? 'h' : 'a'}"><span class="tl-min">${esc((e.clock && e.clock.displayValue) || '')}</span><span>${ic} ${esc(who)}${extra}</span></div>`; }).join('')}</div>`;
-  // Statistiques
-  const bt = (j.boxscore && j.boxscore.teams) || [];
-  const st = (c) => { const t = bt.find(x => String(x.team.id) === String(c.team.id)); return Object.fromEntries(((t && t.statistics) || []).map(x => [x.name, x.displayValue])); };
-  const sh = st(H), sa = st(A);
-  const rows = [['possessionPct', 'Possession', '%'], ['totalShots', 'Tirs'], ['shotsOnTarget', 'Tirs cadrés'], ['wonCorners', 'Corners'], ['foulsCommitted', 'Fautes'], ['yellowCards', 'Cartons jaunes'], ['redCards', 'Cartons rouges']]
-    .filter(([k]) => sh[k] != null && sa[k] != null);
-  if (rows.length) h += `<div class="card"><h3>Statistiques</h3>${rows.map(([k, l, u]) => { const a = parseFloat(sh[k]) || 0, b = parseFloat(sa[k]) || 0, tot = a + b || 1;
-    return `<div class="statrow"><div class="sv">${esc(sh[k])}${u || ''}</div><div class="grow"><div class="sl">${l}</div><div class="sbar"><i style="width:${a / tot * 100}%"></i><i style="width:${b / tot * 100}%"></i></div></div><div class="sv">${esc(sa[k])}${u || ''}</div></div>`; }).join('')}</div>`;
-  // Compos
-  const ros = (j.rosters || []).filter(r => r.roster && r.roster.some(p => p.starter));
-  if (ros.length) {
-    const mp = (p) => ({ name: p.athlete.displayName, short: p.athlete.shortName || p.athlete.displayName, number: p.jersey, pos: p.position && p.position.abbreviation, place: p.formationPlace ? +p.formationPlace : null });
-    h += ros.map(r => `<div class="card"><div class="row between"><h3>${esc(r.team.shortDisplayName || r.team.displayName)}</h3><span class="badge">${esc(r.formation || '')}</span></div>
-      ${pitchHTML({ formation: r.formation, color: r.team.color, startXI: r.roster.filter(p => p.starter).map(mp) })}</div>`).join('');
-  }
+    return `<div class="tl ${home ? 'h' : 'a'}"><span class="tl-min">${esc((e.clock && e.clock.displayValue) || '')}</span><span>${ic} ${esc(who(e))}${extra}</span></div>`; }).join('')}</div>`;
+  const srows = [['possessionPct', 'Possession', '%'], ['totalShots', 'Tirs'], ['shotsOnTarget', 'Tirs cadrés'], ['wonCorners', 'Corners'], ['foulsCommitted', 'Fautes'], ['yellowCards', 'Cartons jaunes'], ['redCards', 'Cartons rouges']]
+    .filter(([k]) => stH[k] != null && stA[k] != null);
+  if (srows.length) h += `<div class="card"><h3>Statistiques</h3>${srows.map(([k, l, u]) => { const a = parseFloat(stH[k]) || 0, b = parseFloat(stA[k]) || 0, tot = a + b || 1;
+    return `<div class="statrow"><div class="sv">${esc(stH[k])}${u || ''}</div><div class="grow"><div class="sl">${l}</div><div class="sbar"><i style="width:${a / tot * 100}%"></i><i style="width:${b / tot * 100}%"></i></div></div><div class="sv">${esc(stA[k])}${u || ''}</div></div>`; }).join('')}</div>`;
+  h += '<div id="lus"></div>';
   view.innerHTML = h;
+
+  // Compos : titulaires habituels (3 matchs précédents de l'équipe dans la même compétition)
+  const ros = (j.rosters || []).filter(r => r.roster && r.roster.some(p => p.starter));
+  const colorOf = (tid) => { const c = comp.competitors.find(x => String(x.team.id) === String(tid)); return (c && c.team.color) || null; };
+  const usual = async (tid) => {
+    const sch = slug && await get(`${ESPN}/${slug}/teams/${tid}/schedule`);
+    const prev = ((sch && sch.events) || []).filter(e => e.competitions && e.competitions[0].status && e.competitions[0].status.type.completed && Date.parse(e.date) < Date.parse(comp.date)).sort((a, b) => Date.parse(b.date) - Date.parse(a.date)).slice(0, 3);
+    const count = {}; let n = 0;
+    for (const e of prev) { const x = await get(`${ESPN}/${slug}/summary?event=${e.id}`); const r = x && (x.rosters || []).find(r => String(r.team.id) === String(tid)); if (!r || !r.roster) continue; n++; for (const p of r.roster) if (p.starter) count[p.athlete.displayName] = (count[p.athlete.displayName] || 0) + 1; }
+    return n >= 2 ? { count, n } : null;
+  };
+  const blocks = await Promise.all(ros.map(async r => {
+    const u = await usual(r.team.id);
+    const xi = r.roster.filter(p => p.starter).map(p => {
+      const n = p.athlete.displayName;
+      const icons = [scorers[n] ? '⚽'.repeat(Math.min(scorers[n], 3)) : '', cards[n] === 'red' ? '🟥' : cards[n] === 'yellow' ? '🟨' : '', injured[n] ? '🤕' : subs[n] != null || p.subbedOut ? '↓' : ''].join('');
+      const regular = u ? (u.count[n] || 0) >= 2 : null;
+      return { name: n, short: p.athlete.shortName || n, number: p.jersey, pos: p.position && p.position.abbreviation, place: p.formationPlace ? +p.formationPlace : null,
+        icons, tag: injured[n] ? `blessé ${subs[n] || ''}`.trim() : regular === false ? 'remplaçant habituel' : '', tagCls: injured[n] ? 'inj' : 'rot' };
+    });
+    let head = '';
+    if (u) {
+      const nReg = xi.filter(p => (u.count[p.name] || 0) >= 2).length;
+      const missing = Object.entries(u.count).filter(([n, c]) => c >= 2 && !xi.some(p => p.name === n)).map(([n]) => n);
+      head = `<div class="xi-type ${nReg >= 9 ? 'ok' : nReg <= 6 ? 'rot' : ''}">${nReg >= 9 ? '✅ Équipe type' : nReg <= 6 ? '🔄 Équipe remaniée' : '↔️ Quelques changements'} : ${nReg}/11 titulaires habituels</div>
+        ${missing.length ? `<div class="muted small" style="margin-bottom:8px">Titulaires habituels absents du onze : ${esc(missing.join(', '))}</div>` : ''}`;
+    }
+    return `<div class="card"><div class="row between"><h3>${esc(r.team.shortDisplayName || r.team.displayName)}</h3><span class="badge">${esc(r.formation || '')}</span></div>${head}
+      ${pitchHTML({ formation: r.formation, color: r.team.color || colorOf(r.team.id), startXI: xi })}</div>`;
+  }));
+  const box = $('#lus');
+  if (box) box.innerHTML = blocks.join('') + (ros.length ? '<p class="foot">⚽ but · 🟨 carton jaune · 🟥 rouge · ↓ remplacé · 🤕 sorti sur blessure. « Titulaire habituel » = titulaire lors d\'au moins 2 des 3 matchs précédents. Notes des joueurs : non disponibles gratuitement.</p>' : '');
 }
 
 // ---------- Ajout d'un pari ----------

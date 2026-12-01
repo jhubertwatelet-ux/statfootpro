@@ -355,3 +355,7 @@ a.gamerow:active { background: var(--card); }
 .sbar { display: flex; gap: 4px; height: 7px; }
 .sbar i { display: block; border-radius: 6px; background: var(--accent); }
 .sbar i + i { background: #8b93a7; }
+.jw { position: relative; display: inline-block; }
+.picons { position: absolute; top: -6px; right: -12px; font-size: 13px; line-height: 1; background: rgba(20,20,24,.75); border-radius: 8px; padding: 2px 3px; white-space: nowrap; }
+.ptag.rot { background: #6b7280; } .ptag.inj { background: var(--bad); }
+.xi-type { font-weight: 700; margin: 2px 0 8px; } .xi-type.ok { color: var(--win); } .xi-type.rot { color: var(--warn); }

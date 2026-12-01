@@ -111,9 +111,13 @@ const mapPlayer = (p) => ({ name: p.athlete.displayName, short: p.athlete.shortN
   pos: p.position && p.position.abbreviation || null, place: p.formationPlace ? +p.formationPlace : null });
 function sheetFromSummary(s) {
   const out = {};
+  // Couleurs : celles du roster, sinon celles de l'en-tête du match
+  const hc = {};
+  for (const c of (s.header && s.header.competitions && s.header.competitions[0] && s.header.competitions[0].competitors) || []) hc[String(c.team.id)] = c.team;
   for (const r of s.rosters || []) {
     if (!r.roster || !r.roster.some(p => p.starter)) continue;
-    out[String(r.team.id)] = { formation: r.formation || null, color: r.team.color || null, alt: r.team.alternateColor || null,
+    const ht = hc[String(r.team.id)] || {};
+    out[String(r.team.id)] = { formation: r.formation || null, color: r.team.color || ht.color || null, alt: r.team.alternateColor || ht.alternateColor || null,
       xi: r.roster.filter(p => p.starter).map(mapPlayer), subs: r.roster.filter(p => !p.starter).map(mapPlayer) };
   }
   return out;
