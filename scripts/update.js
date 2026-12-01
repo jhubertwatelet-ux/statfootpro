@@ -95,7 +95,7 @@ function simplify(ev, league) {
     leagueKey: league.key, leagueName: league.name, slug: league.slug,
     home: teamOf(h), away: teamOf(a),
     goals: { home: status === 'NS' ? null : num(h.score), away: status === 'NS' ? null : num(a.score) },
-    venue: comp.venue && comp.venue.fullName || null,
+    venue: comp.venue && comp.venue.fullName || null, city: comp.venue && comp.venue.address && comp.venue.address.city || null,
   };
 }
 

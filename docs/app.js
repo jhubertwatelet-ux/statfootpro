@@ -243,7 +243,7 @@ function matchRow(m, fav, idx = -1) {
   const flash = m.flashUntil && Date.now() < m.flashUntil ? 'flash' : '';
   return `<a class="mcard ${idx >= 0 ? 'rise' : ''} ${flash}" ${idx >= 0 ? `style="animation-delay:${idx * 35}ms"` : ''} href="#/match/${m.id}">
     <div class="mhead"><span class="${live ? '' : 'muted'}">${time}</span>${tags.length ? `<span class="tags">${tags.join('')}</span>` : ''}</div>
-    <div class="mline">${logo(m.home.logo, 'lg-m')}<span class="tname">${esc(m.home.name)}</span>${sc('home')}</div>
+    <div class="mline">${logo(m.home.logo, 'lg-m')}<span class="tname">${esc(m.home.name)} <span class="homeico" title="à domicile">🏟️</span></span>${sc('home')}</div>
     <div class="mline">${logo(m.away.logo, 'lg-m')}<span class="tname">${esc(m.away.name)}</span>${sc('away')}</div>
     ${m.pick && m.status === 'NS' ? `<div class="pickbar">🔥 <b>Pari à prendre</b><span>${esc(m.pick.label)}</span><b class="pp-odd">${odd(m.pick.price)}</b></div>` : ''}
     ${o && !done ? `<div class="obar">${btn(o.home, esc(m.home.name))}${btn(o.draw, 'Nul')}${btn(o.away, esc(m.away.name))}</div>` : ''}
@@ -276,7 +276,7 @@ function drawMatch() {
   const favT = (t) => prefs.favTeams.includes(String(t.id));
   const team = (t, where) => `<div class="ht">${logo(t.logo, 'lg-l')}<div class="tn">${esc(t.name)}</div><div class="where">${where}</div><button class="star ${favT(t) ? 'on' : ''}" data-team="${esc(t.id)}" data-name="${esc(t.name)}" aria-label="Équipe favorite">★</button></div>`;
   view.innerHTML = `<div class="hero">
-      ${team(f.home, '🏠 Domicile')}
+      ${team(f.home, '🏟️ Domicile')}
       <div class="hmid">${live || done ? `<div class="score ${f.flashUntil && Date.now() < f.flashUntil ? 'flash' : ''}">${f.goals.home ?? ''}<span>–</span>${f.goals.away ?? ''}</div><div class="${live ? 'live' : 'muted'}">${live ? '● ' + esc(f.status === 'HT' ? 'Mi-temps' : f.clock || 'En cours') : 'Terminé'}</div>` : `<div class="score">${fmtTime(f.date)}</div><div class="muted">${esc(fmtDay(f.date))}</div>`}</div>
       ${team(f.away, '✈️ Extérieur')}
     </div>
@@ -338,7 +338,7 @@ function tabEssentiel() {
   if (p && p.prono) {
     const t = pronoText({ model: p, prono: p.prono }, f.home.name, f.away.name);
     h += `<div class="card prono-main"><h3>🔮 ${p.source === 'market' ? 'Prono basé sur les cotes' : 'Prono du modèle'}</h3><div class="pm-who">${esc(t.who)}</div>
-      <div class="pm-score">${esc(t.score)}</div><div class="muted small">${pct(p.prono.prob)} de chances pour ce résultat (tous scores confondus) · ${p.prono.score} = score le plus probable si ce résultat se produit</div></div>`;
+      <div class="pm-score">${esc(t.score)}</div><div class="muted small">${pct(p.prono.prob)} de chances pour ce résultat</div></div>`;
   }
   h += alertsBlock(true);
   if (p && p.source !== 'market') {
@@ -361,10 +361,13 @@ function tabEssentiel() {
     h += `<div class="card"><h3>Cotes Winamax</h3>${h2h ? `<div class="p3">${col('home', esc(f.home.name))}${col('draw', 'Nul')}${col('away', esc(f.away.name))}</div>` : '<p class="muted">Cotes pas encore relevées.</p>'}
       <p class="muted small" style="margin-top:10px">Mon modèle : indisponible${d.errors && d.errors.model ? ' (' + esc(d.errors.model.toLowerCase()) + ')' : ''}.${p && p.source === 'market' ? ' Le prono, le score et les stats ci-dessous sont donc tirés des cotes des bookmakers.' : ''}</p></div>`;
   }
-  if (d.analysis && d.analysis.length) h += `<div class="card"><h3>En bref</h3><ul class="analysis">${d.analysis.map(l => `<li class="${l.type}">${esc(l.text)}</li>`).join('')}</ul></div>`;
+  const where = [f.venue, f.city].filter(Boolean).join(', ');
+  if ((d.analysis && d.analysis.length) || where) h += `<div class="card"><h3>En bref</h3>
+    ${where ? `<div class="venue">🏟️ <b>${esc(where)}</b><span class="muted"> · ${esc(fmtDay(f.date))} à ${fmtTime(f.date)}</span>${f.referee ? `<div class="muted small">Arbitre : ${esc(f.referee)}</div>` : ''}</div>` : ''}
+    <ul class="analysis">${(d.analysis || []).map(l => `<li class="${l.type}">${esc(l.text)}</li>`).join('')}</ul></div>`;
   if (p) h += `<div class="card"><div class="kv"><span>Buts attendus</span><b>${p.xgHome.toFixed(1).replace('.', ',')} – ${p.xgAway.toFixed(1).replace('.', ',')}</b></div>
     <div class="kv"><span>Plus de 2,5 buts</span><b>${pct(p.over25)}</b></div><div class="kv"><span>Les deux équipes marquent</span><b>${pct(p.btts)}</b></div>
-    <div class="kv"><span>Scores exacts les plus probables</span><b>${p.topScores.slice(0, 3).map(x => `${x.s} <small class="muted">${pct(x.p)}</small>`).join(' · ')}</b></div></div>`;
+    ${p.prono ? `<div class="kv"><span>Score prédit</span><b>${esc(p.prono.score)}</b></div>` : ''}</div>`;
   const lu = d.lineups;
   if (!(lu && lu.available) && f.status === 'NS') h += `<div class="card row between"><span>Compos attendues vers <b>${fmtTime(f.ts - 3600e3)}</b></span><button class="link" data-goto="compos">Détails</button></div>`;
   return h;
@@ -626,11 +629,15 @@ function selections(p) {
   const m = p.model, o = p.odds || {}, H = p.home, A = p.away;
   const t = pronoText(p, H, A);
   const out = [];
-  out.push({ type: 'Résultat', label: t.who, prob: m[t.side], odds: o[t.side],
-    win: (r) => (r.home > r.away ? 'home' : r.home === r.away ? 'draw' : 'away') === t.side });
-  const dc = [['home_draw', m.home + m.draw, `${H} ou nul`], ['draw_away', m.draw + m.away, `${A} ou nul`], ['home_away', m.home + m.away, `${H} ou ${A}`]].sort((a, b) => b[1] - a[1])[0];
-  out.push({ type: 'Double chance', label: dc[2], prob: dc[1], odds: null,
-    win: (r) => (dc[0] === 'home_draw' ? r.home >= r.away : dc[0] === 'draw_away' ? r.home <= r.away : r.home !== r.away) });
+  // Un seul pari sur l'issue : le résultat sec si le modèle y croit à 50 % ou plus, sinon la double chance
+  if (m[t.side] >= 0.5) {
+    out.push({ type: 'Résultat', label: t.who, prob: m[t.side], odds: o[t.side],
+      win: (r) => (r.home > r.away ? 'home' : r.home === r.away ? 'draw' : 'away') === t.side });
+  } else {
+    const dc = [['home_draw', m.home + m.draw, `${H} ou nul`], ['draw_away', m.draw + m.away, `${A} ou nul`], ['home_away', m.home + m.away, `${H} ou ${A}`]].sort((a, b) => b[1] - a[1])[0];
+    out.push({ type: 'Double chance', label: dc[2], prob: dc[1], odds: null,
+      win: (r) => (dc[0] === 'home_draw' ? r.home >= r.away : dc[0] === 'draw_away' ? r.home <= r.away : r.home !== r.away) });
+  }
   if (m.over25 != null) {
     const over = m.over25 >= 0.5;
     out.push({ type: 'Nombre de buts', label: over ? 'Plus de 2,5 buts' : 'Moins de 2,5 buts', prob: over ? m.over25 : 1 - m.over25, odds: over ? o.over25 : o.under25,
