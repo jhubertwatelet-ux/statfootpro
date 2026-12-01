@@ -342,7 +342,7 @@ function tabEssentiel() {
     h += `<div class="card">
       <div class="row between"><h3>Mon modèle</h3><span class="badge ${p.reliability}">fiabilité ${p.reliability}</span></div>
       <div class="p3">${col('home', esc(f.home.name), p.home)}${col('draw', 'Nul', p.draw)}${col('away', esc(f.away.name), p.away)}</div>
-      <div class="muted small center" style="margin-top:8px">Cote Winamax en bas · encadré vert = le modèle voit ≥ 5 pts de plus que le marché</div>
+      <div class="muted small center" style="margin-top:8px">Cote Winamax en bas · encadré doré = le modèle voit ≥ 5 pts de plus que le marché</div>
     </div>`;
   } else h += `<div class="card"><h3>Mon modèle</h3><p class="muted">Indisponible${d.errors && d.errors.model ? ' : ' + esc(d.errors.model) : ''}.</p></div>`;
   if (d.analysis && d.analysis.length) h += `<div class="card"><h3>En bref</h3><ul class="analysis">${d.analysis.map(l => `<li class="${l.type}">${esc(l.text)}</li>`).join('')}</ul></div>`;
