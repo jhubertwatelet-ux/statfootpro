@@ -278,6 +278,7 @@ async function run() {
   } else errors.push('Clé The Odds API absente (secret ODDS_API_KEY)');
 
   // 3) Détail par match (7 prochains jours + matchs en cours / juste terminés)
+  const leagueTables = {}, teamLeague = {};
   const teamHist = {}; // équipe -> matchs terminés (toutes compétitions suivies, avec la bonne compétition)
   for (const { lg, fixtures } of leagueData) {
     const window = fixtures.filter(f => f.ts > now - 3 * 864e5 && f.ts < now + 8 * 864e5);
@@ -311,6 +312,7 @@ async function run() {
     let standings = null;
     try { standings = await espn(`https://site.api.espn.com/apis/v2/sports/soccer/${lg.slug}/standings`, 6, parseStandings); } catch { /* ignoré */ }
     const table = buildTable(finished, standings);
+    if (table && !lg.cup && !['ucl', 'uel', 'uecl'].includes(lg.key)) { leagueTables[lg.key] = table; for (const r of table) teamLeague[r.team.id] = lg.key; }
 
     const oddsEvents = (state.odds.list[lg.oddsKey] && state.odds.list[lg.oddsKey].data) || [];
     const oddsAt = state.odds.list[lg.oddsKey] && state.odds.list[lg.oddsKey].at;
@@ -333,16 +335,21 @@ async function run() {
         if (lam.error) errs.model = lam.error;
         else { matrix = model.scoreMatrix(lam.lh, lam.la); pred = { ...model.summary(matrix, lam.lh, lam.la), reliability: lam.reliability, reliabilityReason: lam.reliabilityReason }; }
       } else errs.model = 'Pas encore assez de résultats dans cette compétition';
-      // Modèle de secours (coupes, début de compétition) : uniquement la forme récente des deux équipes
-      if (!pred && form.home10.n >= 5 && form.away10.n >= 5) {
-        const cl = (x) => Math.min(4, Math.max(0.2, x));
-        const r = (s, k) => s[k] / s.n;
-        const lh = cl((r(form.home10, 'gf') + r(form.away10, 'ga')) / 2), la = cl((r(form.away10, 'gf') + r(form.home10, 'ga')) / 2);
-        matrix = model.scoreMatrix(lh, la);
-        pred = { ...model.summary(matrix, lh, la), reliability: 'faible', basic: true,
-          reliabilityReason: 'modèle simplifié (coupe ou début de compétition) : basé seulement sur les 10 derniers matchs de chaque équipe, sans tenir compte du niveau des adversaires ni du terrain' };
-        delete errs.model;
+      // Coupes : on n'utilise le modèle que si les deux équipes jouent dans le même championnat suivi
+      if (lg.cup && !pred) {
+        const lk = teamLeague[f.home.id];
+        if (lk && lk === teamLeague[f.away.id]) {
+          const lam = model.computeLambdas({ table: leagueTables[lk], homeId: f.home.id, awayId: f.away.id,
+            homeForm: { n: form.home10.n, gf: form.home10.gf, ga: form.home10.ga }, awayForm: { n: form.away10.n, gf: form.away10.gf, ga: form.away10.ga } });
+          if (!lam.error) {
+            matrix = model.scoreMatrix(lam.lh, lam.la);
+            pred = { ...model.summary(matrix, lam.lh, lam.la), reliability: lam.reliability === 'fort' ? 'moyen' : lam.reliability,
+              reliabilityReason: `match de coupe : calcul basé sur le championnat des deux équipes (${ALL[lk].name}), la rotation en coupe n'est pas prise en compte` };
+            delete errs.model;
+          }
+        } else errs.model = 'équipes de divisions différentes (ou championnat non suivi) : pas de calcul fiable possible, fie-toi aux cotes et aux compos';
       }
+      if (lg.cup && !pred && predictions[f.id] && !predictions[f.id].result) delete predictions[f.id];
 
       // Prono du modèle : issue la plus probable + score le plus probable cohérent avec cette issue
       if (pred && matrix) {
@@ -469,6 +476,11 @@ async function run() {
         predictions[f.id] = { ...prev, id: f.id, leagueKey: lg.key, date: f.date, ts: f.ts, home: f.home.name, away: f.away.name,
           model: { home: pred.home, draw: pred.draw, away: pred.away, over25: pred.over25, btts: pred.btts },
           prono: pred.prono || null,
+          odds: (() => { // cotes Winamax au moment du prono (pour le « ticket »)
+            const wx = (mk, side, line) => { const m2 = markets.find(x => x.market === mk && (line == null || x.line === line)); const o = m2 && m2.outcomes.find(x => x.side === side); const b = o && o.books.find(b => b.key === 'winamax_fr'); return b ? b.price : null; };
+            const o = { home: wx('h2h', 'home'), draw: wx('h2h', 'draw'), away: wx('h2h', 'away'), over25: wx('totals', 'over', 2.5), under25: wx('totals', 'under', 2.5), bttsYes: wx('btts', 'yes'), bttsNo: wx('btts', 'no') };
+            for (const k of Object.keys(o)) if (o[k] == null && prev.odds && prev.odds[k] != null) o[k] = prev.odds[k];
+            return o; })(),
           market: m ? { home: mk('home'), draw: mk('draw'), away: mk('away') } : (prev.market || null), reliability: pred.reliability, savedAt: now };
       }
       const h2hM = markets.find(x => x.market === 'h2h');

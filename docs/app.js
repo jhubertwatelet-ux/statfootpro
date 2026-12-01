@@ -350,7 +350,7 @@ function tabEssentiel() {
         <div class="po">${wx ? odd(wx.price) : '–'}</div></div>`;
     };
     h += `<div class="card">
-      <div class="row between"><h3>Mon modèle</h3><span class="badge ${p.reliability}">fiabilité ${p.reliability}</span></div>
+      <div class="row between"><h3>Mon modèle</h3><span class="badge ${p.reliability}">fiabilité ${({ fort: 'forte', moyen: 'moyenne', faible: 'faible' })[p.reliability] || p.reliability}</span></div>
       <div class="p3">${col('home', esc(f.home.name), p.home)}${col('draw', 'Nul', p.draw)}${col('away', esc(f.away.name), p.away)}</div>
       <div class="muted small center" style="margin-top:8px">Cote Winamax en bas · encadré rouge = le modèle voit ≥ 5 pts de plus que le marché (jamais affiché si la fiabilité est faible)</div>
     </div>`;
@@ -621,42 +621,68 @@ function predictionStats(all) {
   return s;
 }
 
+// Tous les pronos d'un match, façon ticket
+function selections(p) {
+  const m = p.model, o = p.odds || {}, H = p.home, A = p.away;
+  const t = pronoText(p, H, A);
+  const out = [];
+  out.push({ type: 'Résultat', label: t.who, prob: m[t.side], odds: o[t.side],
+    win: (r) => (r.home > r.away ? 'home' : r.home === r.away ? 'draw' : 'away') === t.side });
+  const dc = [['home_draw', m.home + m.draw, `${H} ou nul`], ['draw_away', m.draw + m.away, `${A} ou nul`], ['home_away', m.home + m.away, `${H} ou ${A}`]].sort((a, b) => b[1] - a[1])[0];
+  out.push({ type: 'Double chance', label: dc[2], prob: dc[1], odds: null,
+    win: (r) => (dc[0] === 'home_draw' ? r.home >= r.away : dc[0] === 'draw_away' ? r.home <= r.away : r.home !== r.away) });
+  if (m.over25 != null) {
+    const over = m.over25 >= 0.5;
+    out.push({ type: 'Nombre de buts', label: over ? 'Plus de 2,5 buts' : 'Moins de 2,5 buts', prob: over ? m.over25 : 1 - m.over25, odds: over ? o.over25 : o.under25,
+      win: (r) => (r.home + r.away > 2.5) === over });
+  }
+  if (m.btts != null) {
+    const yes = m.btts >= 0.5;
+    out.push({ type: 'Les deux équipes marquent', label: yes ? 'Oui' : 'Non', prob: yes ? m.btts : 1 - m.btts, odds: yes ? o.bttsYes : o.bttsNo,
+      win: (r) => (r.home > 0 && r.away > 0) === yes });
+  }
+  if (p.prono && p.prono.score) out.push({ type: 'Score exact', label: p.prono.score, prob: p.prono.scoreProb, odds: null,
+    win: (r) => `${r.home}-${r.away}` === p.prono.score });
+  return out;
+}
+
 async function renderHistory() {
   setHeader('Pronos du modèle', false);
   view.innerHTML = '<div class="skeleton"></div>'.repeat(3);
   const all = await getData('predictions.json', true);
-  const s = predictionStats(all);
-  const mode = state.histMode || 'next';
   const now = Date.now();
-  const list = Object.values(all).sort((a, b) => (mode === 'next' ? a.ts - b.ts : b.ts - a.ts))
-    .filter(p => (mode === 'next' ? !p.result && p.ts > now - 3 * 3600e3 : !!p.result)).slice(0, 150);
-  let h = `<div class="card">
-    <div class="big">${s.n ? pct(s.hit / s.n) : '–'}</div>
-    <div class="muted center">de bons pronos (vainqueur ou nul) sur ${s.n} match${s.n > 1 ? 's' : ''}</div>
-    <div class="kv" style="margin-top:14px"><span>🎯 Scores exacts</span><b>${s.exactN ? `${s.exact}/${s.exactN} (${pct(s.exact / s.exactN)})` : '–'}</b></div>
-    <div class="kv"><span>Favori des bookmakers (pour comparer)</span><b>${s.mn ? pct(s.mhit / s.mn) : '–'}</b></div>
-    <div class="kv"><span>Plus/moins 2,5 buts</span><b>${s.n ? pct(s.over25 / s.n) : '–'}</b></div>
-    <div class="kv"><span>Les deux équipes marquent</span><b>${s.n ? pct(s.btts / s.n) : '–'}</b></div>
-  </div>
-  <div class="teamtoggle"><button class="${mode === 'next' ? 'on' : ''}" data-hm="next">📅 À venir</button><button class="${mode === 'done' ? 'on' : ''}" data-hm="done">✅ Résultats</button></div>`;
-  for (const p of list) {
-    const t = pronoText(p, p.home, p.away);
-    let verdict = '';
-    if (p.result && p.result.void) verdict = '<div class="pv-res muted">Match annulé ou reporté</div>';
-    else if (p.result) {
-      const o = p.result.home > p.result.away ? 'home' : p.result.home === p.result.away ? 'draw' : 'away';
-      const exact = t.score && t.score === `${p.result.home}-${p.result.away}`;
-      verdict = `<div class="pv-res ${o === t.side ? 'ok' : 'ko'}"><span>Résultat <b>${p.result.home}-${p.result.away}</b></span>
-        <span class="vd">${exact ? '🎯 Score exact' : o === t.side ? '✅ Bon prono' : '❌ Raté'}</span></div>`;
-    }
-    h += `<a class="prono-card" href="#/match/${esc(p.id)}">
-      <div class="pc-top"><span class="muted">${fmtDT(p.ts)}</span>${p.reliability ? `<span class="badge ${p.reliability}">${p.reliability}</span>` : ''}</div>
-      <div class="pc-teams">${esc(p.home)} – ${esc(p.away)}</div>
-      <div class="pc-prono">🔮 <b>${esc(t.who)}</b> <span class="muted">(${pct(p.model[t.side])})</span>${t.score ? ` · score <b>${esc(t.score)}</b>` : ''}</div>
-      ${verdict}</a>`;
+  const preds = Object.values(all);
+  const cat = (p) => (p.result ? 'done' : p.ts > now ? 'next' : 'live');
+  const mode = state.histMode || 'next';
+  const counts = { next: 0, live: 0, done: 0 };
+  for (const p of preds) counts[cat(p)]++;
+  // Bilan par type de prono
+  const tally = {};
+  for (const p of preds) if (p.result && !p.result.void) for (const x of selections(p)) {
+    tally[x.type] = tally[x.type] || { ok: 0, n: 0 }; tally[x.type].n++; if (x.win(p.result)) tally[x.type].ok++;
   }
-  if (!list.length) h += `<div class="empty">${mode === 'next' ? 'Aucun prono à venir pour le moment.' : 'Pas encore de match terminé à évaluer.'}</div>`;
-  h += '<p class="foot">Prono figé au coup d\'envoi. « Bon prono » = bon vainqueur (ou nul), même si le score n\'est pas exact.</p>';
+  let h = `<div class="card"><h3>Bilan du modèle</h3>
+    ${Object.keys(tally).length ? Object.entries(tally).map(([k, v]) => `<div class="kv"><span>${esc(k)}</span><b>${pct(v.ok / v.n)} <small class="muted">(${v.ok}/${v.n})</small></b></div>`).join('') : '<p class="muted">Pas encore de match terminé.</p>'}
+  </div>
+  <div class="teamtoggle">${[['next', '📅 À venir'], ['live', '🔴 En cours'], ['done', '🏁 Terminés']].map(([k, l]) => `<button class="${mode === k ? 'on' : ''}" data-hm="${k}">${l} <small>(${counts[k]})</small></button>`).join('')}</div>`;
+  const list = preds.filter(p => cat(p) === mode).sort((a, b) => (mode === 'done' ? b.ts - a.ts : a.ts - b.ts)).slice(0, 120);
+  const relTxt = { fort: 'fiabilité forte', moyen: 'fiabilité moyenne', faible: 'fiabilité faible' };
+  for (const p of list) {
+    const r = p.result && !p.result.void ? p.result : null;
+    const sels = selections(p);
+    const nOk = r ? sels.filter(x => x.win(r)).length : 0;
+    h += `<a class="ticket" href="#/match/${esc(p.id)}">
+      <div class="tk-head"><span>${fmtDT(p.ts)}</span>${p.reliability ? `<span class="badge ${p.reliability}">${relTxt[p.reliability] || p.reliability}</span>` : ''}</div>
+      <div class="tk-match"><span>${esc(p.home)}</span><b>${r ? `${r.home} – ${r.away}` : p.result && p.result.void ? 'annulé' : 'vs'}</b><span>${esc(p.away)}</span></div>
+      ${sels.map(x => { const st = r ? (x.win(r) ? 'ok' : 'ko') : ''; return `<div class="tk-sel ${st}">
+        <div class="grow"><div class="tk-type">${esc(x.type)}</div><div class="tk-label">${esc(x.label)}</div></div>
+        <div class="tk-right"><div class="tk-prob">${pct(x.prob)}</div>${x.odds ? `<div class="tk-odd">${odd(x.odds)}</div>` : ''}</div>
+        ${r ? `<div class="tk-st">${x.win(r) ? '✓' : '✗'}</div>` : ''}</div>`; }).join('')}
+      ${r ? `<div class="tk-foot">${nOk}/${sels.length} pronos gagnants</div>` : ''}
+    </a>`;
+  }
+  if (!list.length) h += `<div class="empty">${mode === 'next' ? 'Aucun prono à venir.' : mode === 'live' ? 'Aucun match en cours.' : 'Pas encore de match terminé.'}</div>`;
+  h += '<p class="foot">Pronos figés au coup d\'envoi. % = probabilité selon le modèle · cote Winamax au moment du prono quand elle est connue.</p>';
   view.innerHTML = h;
   view.querySelectorAll('[data-hm]').forEach(b => b.onclick = () => { state.histMode = b.dataset.hm; renderHistory(); });
 }
