@@ -338,7 +338,7 @@ function tabEssentiel() {
   if (p && p.prono) {
     const t = pronoText({ model: p, prono: p.prono }, f.home.name, f.away.name);
     h += `<div class="card prono-main"><h3>🔮 Prono du modèle</h3><div class="pm-who">${esc(t.who)}</div>
-      <div class="pm-score">${esc(t.score)}</div><div class="muted small">score le plus probable pour ce résultat · ${pct(p.prono.prob)} de chances pour l'issue</div></div>`;
+      <div class="pm-score">${esc(t.score)}</div><div class="muted small">${pct(p.prono.prob)} de chances pour ce résultat (tous scores confondus) · ${p.prono.score} = score le plus probable si ce résultat se produit</div></div>`;
   }
   h += alertsBlock(true);
   if (p) {
@@ -364,7 +364,7 @@ function tabEssentiel() {
   if (d.analysis && d.analysis.length) h += `<div class="card"><h3>En bref</h3><ul class="analysis">${d.analysis.map(l => `<li class="${l.type}">${esc(l.text)}</li>`).join('')}</ul></div>`;
   if (p) h += `<div class="card"><div class="kv"><span>Buts attendus</span><b>${p.xgHome.toFixed(1).replace('.', ',')} – ${p.xgAway.toFixed(1).replace('.', ',')}</b></div>
     <div class="kv"><span>Plus de 2,5 buts</span><b>${pct(p.over25)}</b></div><div class="kv"><span>Les deux équipes marquent</span><b>${pct(p.btts)}</b></div>
-    <div class="kv"><span>Score le plus probable</span><b>${p.topScores[0].s}</b></div></div>`;
+    <div class="kv"><span>Scores exacts les plus probables</span><b>${p.topScores.slice(0, 3).map(x => `${x.s} <small class="muted">${pct(x.p)}</small>`).join(' · ')}</b></div></div>`;
   const lu = d.lineups;
   if (!(lu && lu.available) && f.status === 'NS') h += `<div class="card row between"><span>Compos attendues vers <b>${fmtTime(f.ts - 3600e3)}</b></span><button class="link" data-goto="compos">Détails</button></div>`;
   return h;
