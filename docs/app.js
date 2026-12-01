@@ -338,7 +338,7 @@ function tabEssentiel() {
   if (p && p.prono) {
     const t = pronoText({ model: p, prono: p.prono }, f.home.name, f.away.name);
     h += `<div class="card prono-main"><h3>🔮 ${p.source === 'market' ? 'Prono basé sur les cotes' : 'Prono du modèle'}</h3><div class="pm-who">${esc(t.who)}</div>
-      <div class="pm-score">${esc(t.score)}</div><div class="muted small">${pct(p.prono.prob)} de chances pour ce résultat</div></div>`;
+      <div class="pm-score">${esc(t.score)}</div><div class="muted small">${pct(t.prob)} de chances · ${t.sure ? 'le modèle est confiant' : 'match serré : favori ou nul'}</div></div>`;
   }
   h += alertsBlock(true);
   if (p && p.source !== 'market') {
@@ -595,10 +595,14 @@ function renderBets() {
 }
 
 // ---------- Prono du modèle ----------
+const SURE = 0.6; // au-dessus : « gagne » ; en dessous : « ou nul »
 function pronoText(p, home, away) {
-  const side = p.prono ? p.prono.side : ['home', 'draw', 'away'].reduce((a, k) => (p.model[k] > p.model[a] ? k : a), 'home');
-  const who = side === 'home' ? `${home} gagne` : side === 'away' ? `${away} gagne` : 'Match nul';
-  return { side, who, score: p.prono && p.prono.score };
+  const m = p.model;
+  const fav = m.home >= m.away ? 'home' : 'away';
+  const name = fav === 'home' ? home : away;
+  const sure = m[fav] >= SURE;
+  return { fav, sure, who: sure ? `${name} gagne` : `${name} ou nul`, prob: sure ? m[fav] : m[fav] + m.draw,
+    score: p.prono && p.prono.score };
 }
 
 // ---------- Historique du modèle ----------
@@ -629,15 +633,10 @@ function selections(p) {
   const m = p.model, o = p.odds || {}, H = p.home, A = p.away;
   const t = pronoText(p, H, A);
   const out = [];
-  // Un seul pari sur l'issue : le résultat sec si le modèle y croit à 50 % ou plus, sinon la double chance
-  if (m[t.side] >= 0.5) {
-    out.push({ type: 'Résultat', label: t.who, prob: m[t.side], odds: o[t.side],
-      win: (r) => (r.home > r.away ? 'home' : r.home === r.away ? 'draw' : 'away') === t.side });
-  } else {
-    const dc = [['home_draw', m.home + m.draw, `${H} ou nul`], ['draw_away', m.draw + m.away, `${A} ou nul`], ['home_away', m.home + m.away, `${H} ou ${A}`]].sort((a, b) => b[1] - a[1])[0];
-    out.push({ type: 'Double chance', label: dc[2], prob: dc[1], odds: null,
-      win: (r) => (dc[0] === 'home_draw' ? r.home >= r.away : dc[0] === 'draw_away' ? r.home <= r.away : r.home !== r.away) });
-  }
+  // Toujours le favori : « gagne » si le modèle est sûr (≥ 60 %), sinon « ou nul »
+  const favWins = (r) => (t.fav === 'home' ? r.home > r.away : r.away > r.home);
+  if (t.sure) out.push({ type: 'Résultat', label: t.who, prob: t.prob, odds: o[t.fav], win: favWins });
+  else out.push({ type: 'Double chance', label: t.who, prob: t.prob, odds: null, win: (r) => favWins(r) || r.home === r.away });
   if (m.over25 != null) {
     const over = m.over25 >= 0.5;
     out.push({ type: 'Nombre de buts', label: over ? 'Plus de 2,5 buts' : 'Moins de 2,5 buts', prob: over ? m.over25 : 1 - m.over25, odds: over ? o.over25 : o.under25,
