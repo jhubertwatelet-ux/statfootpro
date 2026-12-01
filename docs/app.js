@@ -93,7 +93,7 @@ async function liveHome() {
 async function liveMatch() {
   const d = matchData; if (!d) return;
   const f = d.fixture, now = Date.now();
-  if (!f.slug || f.status === 'FT' || f.ts - now > 110 * 60e3 || now - f.ts > 4 * 3600e3) return;
+  if (!f.slug || (f.status === 'FT' && f.stats) || f.ts - now > 110 * 60e3 || now - f.ts > 4 * 3600e3) return;
   try {
     const j = await (await fetch(`${ESPN}/${f.slug}/summary?event=${f.id}`)).json();
     let changed = false;
@@ -102,9 +102,12 @@ async function liveMatch() {
     const evs = (j.keyEvents || []).filter(e => e.scoringPlay || /red card|goal|penalty/i.test((e.type && e.type.text) || '')).map(e => ({
       min: e.clock && e.clock.displayValue || '', team: e.team && String(e.team.id),
       who: (e.participants && e.participants[0] && e.participants[0].athlete && e.participants[0].athlete.displayName) || '',
-      red: /red card/i.test((e.type && e.type.text) || ''), og: /own goal/i.test((e.type && e.type.text) || ''), pen: /penalty/i.test((e.type && e.type.text) || '') }))
+      red: /red card/i.test((e.type && e.type.text) || ''), og: /own goal/i.test((e.type && e.type.text) || ''), pen: /penalty/i.test((e.type && e.type.text) || ''),
+      ast: (e.participants && e.participants[1] && e.participants[1].athlete && e.participants[1].athlete.displayName) || '' }))
       .filter(e => e.red || !/miss|saved/i.test(e.who));
     if (JSON.stringify(evs) !== JSON.stringify(f.events || [])) { f.events = evs; changed = true; }
+    const stt = statsFrom(j, f.home.id, f.away.id);
+    if (Object.keys(stt.home).length && JSON.stringify(stt) !== JSON.stringify(f.stats || null)) { f.stats = stt; changed = true; }
     const ros = (j.rosters || []).filter(t => Array.isArray(t.roster) && t.roster.some(p => p.starter));
     if (ros.length === 2 && !(d.lineups && d.lineups.available)) {
       d.lineups = { available: true, live: true, checkedAt: Date.now(), teams: ros.map(t => ({ teamId: String(t.team.id), name: t.team.shortDisplayName || t.team.displayName, formation: t.formation,
@@ -282,7 +285,7 @@ function drawMatch() {
       <div class="hmid">${live || done ? `<div class="score ${f.flashUntil && Date.now() < f.flashUntil ? 'flash' : ''}">${f.goals.home ?? ''}<span>–</span>${f.goals.away ?? ''}</div><div class="${live ? 'live' : 'muted'}">${live ? '● ' + esc(f.status === 'HT' ? 'Mi-temps' : f.clock || 'En cours') : 'Terminé'}</div>` : `<div class="score">${fmtTime(f.date)}</div><div class="muted">${esc(fmtDay(f.date))}</div>`}</div>
       ${team(f.away, '✈️ Extérieur')}
     </div>
-    ${(f.events || []).length ? `<div class="evs">${['home', 'away'].map(k => `<div class="${k}">${f.events.filter(e => e.team === String(f[k].id)).map(e => `<div>${e.red ? '🟥' : '⚽'} ${esc(e.who)}${e.pen ? ' (pén.)' : ''}${e.og ? ' (csc)' : ''} <span class="muted">${esc(e.min)}</span></div>`).join('')}</div>`).join('')}</div>` : ''}
+    ${(f.events || []).length ? `<div class="evs">${['home', 'away'].map(k => `<div class="${k}">${f.events.filter(e => e.team === String(f[k].id)).map(e => `<div>${e.red ? '🟥' : '⚽'} ${esc(e.who)}${e.pen ? ' (pén.)' : ''}${e.og ? ' (csc)' : ''} <span class="muted">${esc(e.min)}</span>${!e.red && !e.og && !e.pen && e.ast ? `<div class="muted small">🅰️ ${esc(e.ast)}</div>` : ''}</div>`).join('')}</div>`).join('')}</div>` : ''}
     ${live ? `<div class="ago">Score vérifié <span id="ago">${f.liveAt ? agoText(f.liveAt) : '…'}</span> · source ESPN</div>` : ''}
     <div class="utabs">${TABS.map(([k, l]) => `<button class="${state.matchTab === k ? 'on' : ''}" data-tab="${k}">${l}${k === 'compos' && d.lineups && d.lineups.available ? ' <i class="dot"></i>' : ''}</button>`).join('')}</div>
     <div id="tabc"></div>`;
@@ -332,6 +335,7 @@ function tabEssentiel() {
   const h2h = (d.markets || []).find(m => m.market === 'h2h');
   const out = (s) => h2h && h2h.outcomes.find(o => o.side === s);
   let h = '';
+  if (f.stats && (LIVE.includes(f.status) || DONE.includes(f.status))) h += statsCard(f.stats, LIVE.includes(f.status) ? '🔴 Statistiques en direct' : 'Statistiques du match');
   if (d.pick && f.status === 'NS') h += `<div class="card pickcard"><div class="pk-title">🔥 Pari à prendre</div>
     <div class="pk-sel">${esc(d.pick.label)} <small>· ${esc(d.pick.market)}</small></div>
     <div class="pk-odd">${odd(d.pick.price)} <small>Winamax</small></div>
@@ -524,6 +528,19 @@ function tabStats() {
   return h;
 }
 
+const STAT_ROWS = [['possessionPct', 'Possession', '%'], ['totalShots', 'Tirs'], ['shotsOnTarget', 'Tirs cadrés'], ['wonCorners', 'Corners'], ['offsides', 'Hors-jeu'], ['foulsCommitted', 'Fautes'], ['yellowCards', 'Cartons jaunes'], ['redCards', 'Cartons rouges'], ['saves', 'Arrêts']];
+function statsFrom(j, tidH, tidA) {
+  const bt = (j.boxscore && j.boxscore.teams) || [];
+  const one = (tid) => { const t = bt.find(x => String(x.team.id) === String(tid)); return Object.fromEntries(((t && t.statistics) || []).map(x => [x.name, x.displayValue])); };
+  return { home: one(tidH), away: one(tidA) };
+}
+function statsCard(st, title = 'Statistiques') {
+  if (!st) return '';
+  const rows = STAT_ROWS.filter(([k]) => st.home[k] != null && st.away[k] != null);
+  if (!rows.length) return '';
+  return `<div class="card"><h3>${title}</h3>${rows.map(([k, l, u]) => { const a = parseFloat(st.home[k]) || 0, b = parseFloat(st.away[k]) || 0, tot = a + b || 1;
+    return `<div class="statrow"><div class="sv">${esc(st.home[k])}${u || ''}</div><div class="grow"><div class="sl">${l}</div><div class="sbar"><i style="width:${a / tot * 100}%"></i><i style="width:${b / tot * 100}%"></i></div></div><div class="sv">${esc(st.away[k])}${u || ''}</div></div>`; }).join('')}</div>`;
+}
 const LEAGUE_FR = { 'UEFA Champions League': 'Ligue des champions', 'UEFA Europa League': 'Ligue Europa', 'UEFA Conference League': 'Conference League', 'UEFA Europa Conference League': 'Conference League',
   'German DFB Pokal': "Coupe d'Allemagne", 'Spanish Copa del Rey': 'Coupe du Roi', 'English FA Cup': 'FA Cup', 'English Carabao Cup': 'Coupe de la Ligue anglaise', 'Coupe de France': 'Coupe de France', 'Italian Coppa Italia': "Coupe d'Italie" };
 const leagueFr = (n) => LEAGUE_FR[n] || String(n || '').replace(/^(German|English|Spanish|Italian|French|Turkish|Portuguese|Dutch) /, '').replace(/^LALIGA$/i, 'LaLiga');
@@ -552,7 +569,7 @@ async function renderPast(id, slugs) {
   const goals = evs.filter(e => e.scoringPlay);
   const cards = {}; // joueur -> 'yellow' | 'red'
   for (const e of evs) { const t = (e.type && e.type.text) || ''; if (/card/i.test(t)) cards[who(e)] = /red/i.test(t) ? 'red' : (cards[who(e)] === 'yellow' && /yellow/i.test(t) ? 'red' : 'yellow'); }
-  const scorers = {}; for (const e of goals) if (!/own goal/i.test((e.type && e.type.text) || '')) scorers[who(e)] = (scorers[who(e)] || 0) + 1;
+  const scorers = {}, assists = {}; for (const e of goals) if (!/own goal/i.test((e.type && e.type.text) || '')) { scorers[who(e)] = (scorers[who(e)] || 0) + 1; if (who(e, 1)) assists[who(e, 1)] = (assists[who(e, 1)] || 0) + 1; }
   // Remplacements et blessures (commentaire ESPN : « X replaces Y because of an injury »)
   const subs = {}, injured = {};
   for (const c of j.commentary || []) {
@@ -568,7 +585,7 @@ async function renderPast(id, slugs) {
   // Résumé en français, construit uniquement à partir des données du match
   const res = sH > sA ? `${nm(H)} bat ${nm(A)} ${sH}-${sA}` : sH < sA ? `${nm(A)} s'impose ${sA}-${sH} chez ${nm(H)}` : `${nm(H)} et ${nm(A)} se quittent sur un nul ${sH}-${sA}`;
   const parts = [`${res}${venue && venue.fullName ? ` (${venue.fullName})` : ''}.`];
-  if (goals.length) parts.push('Buts : ' + goals.map(e => `${who(e)} ${(e.clock && e.clock.displayValue) || ''}${/own goal/i.test(e.type.text) ? ' (csc)' : /penalty/i.test(e.type.text) ? ' (pén.)' : ''}`).join(', ') + '.');
+  if (goals.length) parts.push('Buts : ' + goals.map(e => `${who(e)} ${(e.clock && e.clock.displayValue) || ''}${/own goal/i.test(e.type.text) ? ' (csc)' : /penalty/i.test(e.type.text) ? ' (pén.)' : who(e, 1) ? ` (passe de ${who(e, 1)})` : ''}`).join(', ') + '.');
   if (stH.possessionPct && stA.possessionPct) parts.push(`Possession ${stH.possessionPct} % – ${stA.possessionPct} %${stH.totalShots ? `, tirs ${stH.totalShots} – ${stA.totalShots}` : ''}${stH.shotsOnTarget ? ` (cadrés ${stH.shotsOnTarget} – ${stA.shotsOnTarget})` : ''}.`);
   const nY = Object.values(cards).filter(c => c === 'yellow').length, nR = Object.values(cards).filter(c => c === 'red').length;
   if (nY || nR) parts.push(`${nY ? nY + ' carton' + (nY > 1 ? 's' : '') + ' jaune' + (nY > 1 ? 's' : '') : ''}${nY && nR ? ', ' : ''}${nR ? nR + ' carton' + (nR > 1 ? 's' : '') + ' rouge' + (nR > 1 ? 's' : '') : ''}.`);
@@ -583,11 +600,9 @@ async function renderPast(id, slugs) {
     const t = (e.type && e.type.text) || '', home = e.team && String(e.team.id) === String(H.team.id);
     const ic = e.scoringPlay ? '⚽' : /red/i.test(t) ? '🟥' : /yellow/i.test(t) ? '🟨' : '•';
     const extra = /own goal/i.test(t) ? ' (csc)' : /penalty/i.test(t) && e.scoringPlay ? ' (pén.)' : '';
-    return `<div class="tl ${home ? 'h' : 'a'}"><span class="tl-min">${esc((e.clock && e.clock.displayValue) || '')}</span><span>${ic} ${esc(who(e))}${extra}</span></div>`; }).join('')}</div>`;
-  const srows = [['possessionPct', 'Possession', '%'], ['totalShots', 'Tirs'], ['shotsOnTarget', 'Tirs cadrés'], ['wonCorners', 'Corners'], ['foulsCommitted', 'Fautes'], ['yellowCards', 'Cartons jaunes'], ['redCards', 'Cartons rouges']]
-    .filter(([k]) => stH[k] != null && stA[k] != null);
-  if (srows.length) h += `<div class="card"><h3>Statistiques</h3>${srows.map(([k, l, u]) => { const a = parseFloat(stH[k]) || 0, b = parseFloat(stA[k]) || 0, tot = a + b || 1;
-    return `<div class="statrow"><div class="sv">${esc(stH[k])}${u || ''}</div><div class="grow"><div class="sl">${l}</div><div class="sbar"><i style="width:${a / tot * 100}%"></i><i style="width:${b / tot * 100}%"></i></div></div><div class="sv">${esc(stA[k])}${u || ''}</div></div>`; }).join('')}</div>`;
+    const ast = e.scoringPlay && !/own goal|penalty/i.test(t) && who(e, 1) ? `<div class="muted small">🅰️ ${esc(who(e, 1))}</div>` : '';
+    return `<div class="tl ${home ? 'h' : 'a'}"><span class="tl-min">${esc((e.clock && e.clock.displayValue) || '')}</span><span>${ic} ${esc(who(e))}${extra}${ast}</span></div>`; }).join('')}</div>`;
+  h += statsCard({ home: stH, away: stA });
   h += '<div id="lus"></div>';
   view.innerHTML = h;
 
@@ -605,7 +620,7 @@ async function renderPast(id, slugs) {
     const u = await usual(r.team.id);
     const xi = r.roster.filter(p => p.starter).map(p => {
       const n = p.athlete.displayName;
-      const icons = [scorers[n] ? '⚽'.repeat(Math.min(scorers[n], 3)) : '', cards[n] === 'red' ? '🟥' : cards[n] === 'yellow' ? '🟨' : '', injured[n] ? '🤕' : subs[n] != null || p.subbedOut ? '↓' : ''].join('');
+      const icons = [scorers[n] ? '⚽'.repeat(Math.min(scorers[n], 3)) : '', assists[n] ? '🅰️'.repeat(Math.min(assists[n], 3)) : '', cards[n] === 'red' ? '🟥' : cards[n] === 'yellow' ? '🟨' : '', injured[n] ? '🤕' : subs[n] != null || p.subbedOut ? '↓' : ''].join('');
       const regular = u ? (u.count[n] || 0) >= 2 : null;
       return { name: n, short: p.athlete.shortName || n, number: p.jersey, pos: p.position && p.position.abbreviation, place: p.formationPlace ? +p.formationPlace : null,
         icons, tag: injured[n] ? `blessé ${subs[n] || ''}`.trim() : regular === false ? 'remplaçant habituel' : '', tagCls: injured[n] ? 'inj' : 'rot' };
@@ -621,7 +636,7 @@ async function renderPast(id, slugs) {
       ${pitchHTML({ formation: r.formation, color: r.team.color || colorOf(r.team.id), startXI: xi })}</div>`;
   }));
   const box = $('#lus');
-  if (box) box.innerHTML = blocks.join('') + (ros.length ? '<p class="foot">⚽ but · 🟨 carton jaune · 🟥 rouge · ↓ remplacé · 🤕 sorti sur blessure. « Titulaire habituel » = titulaire lors d\'au moins 2 des 3 matchs précédents. Notes des joueurs : non disponibles gratuitement.</p>' : '');
+  if (box) box.innerHTML = blocks.join('') + (ros.length ? '<p class="foot">⚽ but · 🅰️ passe décisive · 🟨 carton jaune · 🟥 rouge · ↓ remplacé · 🤕 sorti sur blessure. « Titulaire habituel » = titulaire lors d\'au moins 2 des 3 matchs précédents. Notes des joueurs : non disponibles gratuitement.</p>' : '');
 }
 
 // ---------- Ajout d'un pari ----------
