@@ -214,6 +214,27 @@ function analysis({ fix, pred, form, rows, h2h, markets, alerts, lineups }) {
   return [...pts.slice(0, 3).map(t => ({ type: 'plus', text: t })), ...risks.slice(0, 2).map(t => ({ type: 'risk', text: t }))];
 }
 
+// Retrouve les buts attendus (Poisson) qui reproduisent des probabilités 1N2 (+ plus de 2,5 buts si connu)
+function fitLambdas(P, pOver) {
+  let best = null;
+  for (let lh = 0.2; lh <= 4.01; lh += 0.05) for (let la = 0.2; la <= 4.01; la += 0.05) {
+    const sm = model.summary(model.scoreMatrix(lh, la), lh, la);
+    let err = (sm.home - P.home) ** 2 + (sm.draw - P.draw) ** 2 + (sm.away - P.away) ** 2;
+    if (pOver != null) err += (sm.over25 - pOver) ** 2;
+    if (!best || err < best.err) best = { err, lh, la };
+  }
+  return best;
+}
+function pronoFrom(probs, matrix) {
+  const side = ['home', 'draw', 'away'].reduce((a, k) => (probs[k] > probs[a] ? k : a), 'home');
+  let best = null;
+  for (let i = 0; i <= 6; i++) for (let j = 0; j <= 6; j++) {
+    const o = i > j ? 'home' : i === j ? 'draw' : 'away';
+    if (o === side && (!best || matrix[i][j] > best.p)) best = { s: `${i}-${j}`, p: matrix[i][j] };
+  }
+  return { side, prob: probs[side], score: best.s, scoreProb: best.p };
+}
+
 // ---------- Budget des cotes ----------
 function oddsBudgetToday() {
   const rem = state.quota.oddsRemaining;
@@ -233,6 +254,13 @@ async function run() {
   const full = now - (state.lastFull || 0) > 2 * H;
   const prevList = readJSON('matches.json', { matches: [] });
   const predictions = readJSON('predictions.json', {});
+  for (const p of Object.values(predictions)) {
+    if (p.prono && p.prono.score) continue;
+    const m = p.model;
+    if (!m || m.home == null || m.draw == null || m.away == null) continue;
+    const fit = m.xgHome != null && m.xgAway != null ? { lh: m.xgHome, la: m.xgAway } : fitLambdas(m, m.over25);
+    p.prono = { ...pronoFrom(m, model.scoreMatrix(fit.lh, fit.la)), recalculated: true };
+  }
   const outMatches = [];
   const leagueData = [];
 
