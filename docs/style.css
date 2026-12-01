@@ -359,3 +359,27 @@ a.gamerow:active { background: var(--card); }
 .picons { position: absolute; top: -6px; right: -12px; font-size: 13px; line-height: 1; background: rgba(20,20,24,.75); border-radius: 8px; padding: 2px 3px; white-space: nowrap; }
 .ptag.rot { background: #6b7280; } .ptag.inj { background: var(--bad); }
 .xi-type { font-weight: 700; margin: 2px 0 8px; } .xi-type.ok { color: var(--win); } .xi-type.rot { color: var(--warn); }
+/* Simulateur */
+.utabs button { font-size: 15.5px; padding-left: 2px; padding-right: 2px; }
+.simhead { color: var(--muted); font-size: 14.5px; margin: 0 2px 12px; }
+.simsec > summary h3 { display: inline; }
+.simsec > summary::after { content: '▾'; float: right; color: var(--muted); }
+.selgrid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-top: 10px; }
+.selb { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; background: var(--card2); border: 2px solid transparent; border-radius: 12px; padding: 9px 11px; cursor: pointer; color: var(--text); }
+.selb span { font-size: 14.5px; font-weight: 600; line-height: 1.2; }
+.selb b { font-family: 'Barlow Condensed', sans-serif; font-size: 18px; }
+.selb small { color: var(--muted); font-size: 12.5px; }
+.selb.on { border-color: var(--accent); background: #3a1d21; }
+.plrow { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 6px; padding: 8px 0; border-top: 1px solid var(--line); }
+.plrow:first-child { border-top: 0; }
+.plb { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+#slipbar { position: fixed; left: 16px; right: 16px; bottom: calc(76px + var(--safe-b)); z-index: 30; border: 0; border-radius: 16px; padding: 14px 16px; background: var(--accent); color: #fff; font: 700 16px 'Barlow Condensed', sans-serif; display: flex; justify-content: space-between; align-items: center; box-shadow: 0 8px 24px rgba(0,0,0,.4); animation: rise .3s ease both; cursor: pointer; }
+#slipbar b { font-size: 20px; }
+body:has(#slipbar) main { padding-bottom: 80px; }
+.slrow { display: flex; align-items: center; gap: 8px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.slodd { width: 72px; text-align: center; }
+.slres { text-align: center; border-radius: 16px; padding: 16px; margin: 14px 0; background: var(--card2); }
+.slp { font: 800 44px 'Barlow Condensed', sans-serif; line-height: 1; }
+.slv { font-weight: 800; margin-top: 6px; font-size: 17px; }
+.slres.ok .slp, .slres.ok .slv { color: var(--win); } .slres.mid .slp, .slres.mid .slv { color: #a3e635; }
+.slres.warn .slp, .slres.warn .slv { color: var(--warn); } .slres.bad .slp, .slres.bad .slv { color: var(--bad); }

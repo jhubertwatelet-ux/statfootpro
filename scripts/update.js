@@ -106,6 +106,15 @@ const REASON_FR = [[/suspen|red card|yellow/i, 'Suspension'], [/hamstring/i, 'Is
   [/achilles/i, "Tendon d'Achille"], [/head|concussion/i, 'Tête / commotion'], [/ill|sick/i, 'Maladie'], [/knock/i, 'Coup'], [/fitness/i, 'Condition physique']];
 const tr = (list, v) => { for (const [re, t] of list) if (re.test(v || '')) return t; return v || ''; };
 
+// Statistiques de joueur ESPN : on récupère toutes les paires {name, value}, quelle que soit la structure
+function statMap(o) {
+  const out = {};
+  const walk = (x) => { if (!x || typeof x !== 'object') return; if (Array.isArray(x)) return x.forEach(walk);
+    if (typeof x.name === 'string' && (typeof x.value === 'number' || (typeof x.value === 'string' && x.value !== '' && !isNaN(+x.value)))) { if (out[x.name] == null) out[x.name] = +x.value; }
+    for (const k of Object.keys(x)) if (typeof x[k] === 'object') walk(x[k]); };
+  walk(o); return out;
+}
+
 // ---------- Feuilles de match (compos) ----------
 const mapPlayer = (p) => ({ name: p.athlete.displayName, short: p.athlete.shortName || p.athlete.displayName, number: p.jersey || null,
   pos: p.position && p.position.abbreviation || null, place: p.formationPlace ? +p.formationPlace : null });
@@ -475,21 +484,33 @@ async function run() {
       }
 
       // Blessés (ESPN, effectif de l'équipe) pour les matchs des 4 prochains jours
+      const playersByTeam = {};
       let injuries = prevDetail && prevDetail.injuries || null;
       if (f.status === 'NS' && f.ts - now < 4 * 864e5) {
         injuries = [];
         let okInj = false;
         for (const tm of [f.home, f.away]) {
           try {
-            const list = await espn(`${ESPN}/${lg.slug}/teams/${tm.id}/roster`, 3, (j) => (j.athletes || []).flatMap(a => (a.injuries || []).map(inj => ({
-              player: a.displayName, status: tr(STATUS_FR, inj.status || (inj.type && inj.type.description)) || 'Indisponible',
-              reason: tr(REASON_FR, (inj.details && (inj.details.type || inj.details.detail)) || (inj.type && inj.type.name)), date: inj.date || null }))));
+            const r = await espn(`${ESPN}/${lg.slug}/teams/${tm.id}/roster#v2`, 3, (j) => ({
+              inj: (j.athletes || []).flatMap(a => (a.injuries || []).map(inj => ({
+                player: a.displayName, status: tr(STATUS_FR, inj.status || (inj.type && inj.type.description)) || 'Indisponible',
+                reason: tr(REASON_FR, (inj.details && (inj.details.type || inj.details.detail)) || (inj.type && inj.type.name)), date: inj.date || null }))),
+              players: (j.athletes || []).map(a => { const st = statMap(a.statistics);
+                return { name: a.displayName, short: a.shortName || a.displayName, pos: a.position && a.position.abbreviation || null,
+                  g: st.totalGoals ?? st.goals ?? null, a: st.goalAssists ?? st.assists ?? null, apps: st.appearances ?? st.gamesPlayed ?? null, starts: st.starts ?? st.gamesStarted ?? null }; })
+                .filter(p => p.g != null || p.a != null),
+            }));
             okInj = true;
-            for (const x of list) injuries.push({ teamId: tm.id, ...x });
+            for (const x of (Array.isArray(r) ? r : r.inj)) injuries.push({ teamId: tm.id, ...x });
+            if (!Array.isArray(r)) (playersByTeam[tm.id] = r.players);
           } catch { /* ignoré */ }
         }
         if (!okInj) injuries = null;
       }
+
+      // Joueurs (pour le simulateur : buteur / passeur / décisif)
+      let players = prevDetail && prevDetail.players || null;
+      if (Object.keys(playersByTeam).length) players = playersByTeam;
 
       // Compo probable = dernière compo dans la compétition, sans les joueurs déclarés absents
       let probable = null;
@@ -529,7 +550,7 @@ async function run() {
 
       writeJSON(`match/${f.id}.json`, {
         fixture: f, standings: table && table.map(r => ({ rank: r.rank, team: r.team, points: r.points, goalsDiff: r.goalsDiff, all: r.all, home: r.home, away: r.away })), rows, form, h2h, prediction: pred, markets, errors: errs,
-        oddsMeta: ev && oddsAt ? { cachedAt: oddsAt } : null, lineups, probable, injuries, pick,
+        oddsMeta: ev && oddsAt ? { cachedAt: oddsAt } : null, lineups, probable, injuries, pick, players,
         analysis: analysis({ fix: f, pred, form, rows, h2h, markets, alerts, lineups }), generatedAt: now,
       });
 

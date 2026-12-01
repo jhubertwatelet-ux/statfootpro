@@ -271,7 +271,7 @@ async function renderMatch(id) {
 }
 let timersMatch = [];
 
-const TABS = [['essentiel', 'Essentiel'], ['paris', 'Paris'], ['compos', 'Compos'], ['stats', 'Stats']];
+const TABS = [['essentiel', 'Essentiel'], ['simuler', '🎯 Simuler'], ['paris', 'Cotes'], ['compos', 'Compos'], ['stats', 'Stats']];
 
 function drawMatch() {
   clearTimers();
@@ -302,7 +302,8 @@ function drawMatch() {
 function drawTab() {
   clearTimers();
   const c = $('#tabc'), t = state.matchTab;
-  c.innerHTML = ({ essentiel: tabEssentiel, paris: tabParis, compos: tabCompos, stats: tabStats }[t] || tabEssentiel)();
+  c.innerHTML = ({ essentiel: tabEssentiel, simuler: tabSimuler, paris: tabParis, compos: tabCompos, stats: tabStats }[t] || tabEssentiel)();
+  if (t === 'simuler') bindSimuler();
   c.querySelectorAll('[data-addbet]').forEach(b => b.onclick = (e) => { e.preventDefault(); openBetSheet(JSON.parse(b.dataset.addbet)); });
   c.querySelectorAll('[data-goto]').forEach(b => b.onclick = () => { state.matchTab = b.dataset.goto; drawMatch(); });
   c.querySelectorAll('[data-formn]').forEach(b => b.onclick = () => { state.formN = +b.dataset.formn; saveUi(); drawTab(); });
@@ -845,6 +846,148 @@ async function renderSettings() {
   };
 }
 
+// ---------- Simulateur de paris ----------
+// Probabilités exactes par la grille de scores (Poisson) pour les paris « match » ;
+// estimation par les buts/passes de la saison pour les paris « joueur ».
+function poissonGrid(lh, la, max = 10) {
+  const P = (k, l) => { let p = Math.exp(-l); for (let i = 1; i <= k; i++) p *= l / i; return p; };
+  const g = []; for (let i = 0; i <= max; i++) { g[i] = []; for (let j = 0; j <= max; j++) g[i][j] = P(i, lh) * P(j, la); }
+  return g;
+}
+const SEL_TEST = {
+  res: (s, i, j) => (s.v === 'home' ? i > j : s.v === 'away' ? j > i : i === j),
+  dc: (s, i, j) => (s.v === 'home_draw' ? i >= j : s.v === 'draw_away' ? j >= i : i !== j),
+  tot: (s, i, j) => (s.over ? i + j > s.line : i + j < s.line),
+  btts: (s, i, j) => (i > 0 && j > 0) === s.v,
+  tt: (s, i, j) => { const g = s.team === 'home' ? i : j; return s.over ? g > s.line : g < s.line; },
+  exact: (s, i, j) => i === s.h && j === s.a,
+  margin: (s, i, j) => (s.team === 'home' ? i - j : j - i) >= s.n,
+  wtn: (s, i, j) => (s.team === 'home' ? i > j && j === 0 : j > i && i === 0),
+};
+function matchProb(xg, sels) {
+  const g = poissonGrid(xg.h, xg.a); let p = 0;
+  for (let i = 0; i < g.length; i++) for (let j = 0; j < g.length; j++) if (sels.every(s => SEL_TEST[s.t](s, i, j))) p += g[i][j];
+  return p;
+}
+const getSlip = () => LS.get('slip', []);
+const saveSlip = (x) => { LS.set('slip', x); drawSlipBar(); };
+function slipProb(slip) {
+  const byMatch = {};
+  for (const s of slip) (byMatch[s.mid] = byMatch[s.mid] || { xg: s.xg, m: [], p: [] })[s.t === 'player' ? 'p' : 'm'].push(s);
+  let p = 1;
+  for (const k of Object.keys(byMatch)) { const b = byMatch[k]; p *= (b.m.length ? matchProb(b.xg, b.m) : 1) * b.p.reduce((a, s) => a * s.prob, 1); }
+  return p;
+}
+function wxOdd(t, s) { // cote Winamax connue pour cette sélection, sinon null
+  const mk = (matchData.markets || []);
+  const find = (market, pred) => { for (const m of mk) if (m.market === market) for (const o of m.outcomes) if (pred(o, m)) { const b = o.books.find(b => b.key === 'winamax_fr'); return b ? b.price : null; } return null; };
+  if (t === 'res') return find('h2h', o => o.side === s.v);
+  if (t === 'dc') return find('double_chance', o => o.side === s.v);
+  if (t === 'tot') return find('totals', o => o.point === s.line && o.side === (s.over ? 'over' : 'under'));
+  if (t === 'btts') return find('btts', o => o.side === (s.v ? 'yes' : 'no'));
+  return null;
+}
+function playerList(team) {
+  const d = matchData, f = d.fixture;
+  const tid = String(f[team].id);
+  const pl = (d.players && d.players[tid]) || [];
+  const xiSrc = (d.lineups && d.lineups.available ? d.lineups.teams : (d.probable && d.probable.teams) || []).find(t => t && String(t.teamId) === tid);
+  const xi = new Set(((xiSrc && xiSrc.startXI) || []).map(p => p.name));
+  const out = new Set((d.injuries || []).filter(x => String(x.teamId) === tid && x.status !== 'Incertain').map(x => x.player));
+  const G = pl.reduce((a, p) => a + (p.g || 0), 0) || 1, A = pl.reduce((a, p) => a + (p.a || 0), 0) || 1;
+  const lam = team === 'home' ? d.prediction.xgHome : d.prediction.xgAway;
+  return pl.filter(p => !out.has(p.name) && ((p.g || 0) + (p.a || 0)) > 0).map(p => {
+    const play = xi.size ? (xi.has(p.name) ? 0.9 : 0.3) : 0.75; // titulaire / remplaçant / compo inconnue
+    const sg = (p.g || 0) / G, sa = (p.a || 0) / A * 0.75;
+    return { ...p, starter: xi.size ? xi.has(p.name) : null, goal: 1 - Math.exp(-lam * sg * play), assist: 1 - Math.exp(-lam * sa * play), dec: 1 - Math.exp(-lam * (sg + sa) * play) };
+  }).sort((a, b) => b.dec - a.dec).slice(0, 12);
+}
+
+function tabSimuler() {
+  const d = matchData, f = d.fixture, p = d.prediction;
+  if (f.status !== 'NS') return '<div class="card"><p>Le simulateur est disponible avant le coup d\'envoi.</p></div>';
+  if (!p) return '<div class="card"><p>Simulation indisponible : pas de calcul possible pour ce match.</p></div>';
+  const H = f.home.name, A = f.away.name;
+  const xg = { h: p.xgHome, a: p.xgAway };
+  const btn = (t, s, label) => { const pr = t === 'player' ? s.prob : matchProb(xg, [{ t, ...s }]); const o = t === 'player' ? null : wxOdd(t, s);
+    const key = JSON.stringify({ t, ...s }); const on = getSlip().some(x => x.mid === f.id && x.key === key);
+    return `<button class="selb ${on ? 'on' : ''}" data-sel='${esc(JSON.stringify({ t, s, label, prob: pr, odds: o, key }))}'><span>${esc(label)}</span><b>${pct(pr)}</b>${o ? `<small>${odd(o)}</small>` : ''}</button>`; };
+  const sec = (title, inner, open) => `<details class="card simsec" ${open ? 'open' : ''}><summary><h3>${title}</h3></summary><div class="selgrid">${inner}</div></details>`;
+  let h = `<div class="simhead">Touche tes sélections : le ticket en bas calcule ta probabilité de réussite.${p.source === 'market' ? ' <b>Probabilités tirées des cotes</b> pour ce match.' : ''}</div>`;
+  h += sec('Résultat', btn('res', { v: 'home' }, `${H} gagne`) + btn('res', { v: 'draw' }, 'Match nul') + btn('res', { v: 'away' }, `${A} gagne`), true);
+  h += sec('Double chance', btn('dc', { v: 'home_draw' }, `${H} ou nul`) + btn('dc', { v: 'draw_away' }, `${A} ou nul`) + btn('dc', { v: 'home_away' }, `${H} ou ${A}`), true);
+  h += sec('Nombre de buts', [0.5, 1.5, 2.5, 3.5, 4.5].map(l => btn('tot', { over: true, line: l }, `Plus de ${String(l).replace('.', ',')}`) + btn('tot', { over: false, line: l }, `Moins de ${String(l).replace('.', ',')}`)).join(''), true);
+  h += sec('Les deux équipes marquent', btn('btts', { v: true }, 'Oui') + btn('btts', { v: false }, 'Non'));
+  h += sec('Buts par équipe', ['home', 'away'].map(k => [0.5, 1.5, 2.5].map(l => btn('tt', { team: k, over: true, line: l }, `${k === 'home' ? H : A} : plus de ${String(l).replace('.', ',')}`)).join('')).join('') + btn('tt', { team: 'home', over: false, line: 0.5 }, `${H} ne marque pas`) + btn('tt', { team: 'away', over: false, line: 0.5 }, `${A} ne marque pas`));
+  h += sec('Écart et clean sheet', btn('margin', { team: 'home', n: 2 }, `${H} gagne par 2 buts ou +`) + btn('margin', { team: 'away', n: 2 }, `${A} gagne par 2 buts ou +`) + btn('wtn', { team: 'home' }, `${H} gagne sans encaisser`) + btn('wtn', { team: 'away' }, `${A} gagne sans encaisser`));
+  const scores = []; for (let i = 0; i <= 4; i++) for (let j = 0; j <= 4; j++) scores.push([i, j]);
+  h += sec('Score exact', scores.map(([i, j]) => btn('exact', { h: i, a: j }, `${i}-${j}`)).join(''));
+  for (const k of ['home', 'away']) {
+    const pl = playerList(k);
+    const name = k === 'home' ? H : A;
+    h += sec(`Joueurs · ${esc(name)}`, pl.length ? pl.map(x => `<div class="plrow"><div class="pln">${esc(x.name)}${x.starter === false ? ' <small class="muted">(remplaçant)</small>' : ''}<div class="muted small">${x.g ?? 0} but${(x.g || 0) > 1 ? 's' : ''} · ${x.a ?? 0} passe${(x.a || 0) > 1 ? 's' : ''} cette saison</div></div>
+      <div class="plb">${btn('player', { role: 'goal', name: x.name, prob: x.goal }, 'Buteur')}${btn('player', { role: 'assist', name: x.name, prob: x.assist }, 'Passeur')}${btn('player', { role: 'dec', name: x.name, prob: x.dec }, 'Décisif')}</div></div>`).join('')
+      : '<p class="muted">Statistiques des joueurs indisponibles pour cette équipe.</p>');
+  }
+  h += '<p class="foot">Paris joueurs : estimation à partir des buts et passes du joueur cette saison et des buts attendus de son équipe. Mi-temps, corners et cartons : non calculables avec les données gratuites.</p>';
+  return h;
+}
+function bindSimuler() {
+  const f = matchData.fixture, p = matchData.prediction;
+  $('#tabc').querySelectorAll('[data-sel]').forEach(b => b.onclick = () => {
+    const x = JSON.parse(b.dataset.sel);
+    let slip = getSlip();
+    const i = slip.findIndex(s => s.mid === f.id && s.key === x.key);
+    if (i >= 0) slip.splice(i, 1);
+    else {
+      const label = x.t === 'player' ? `${x.s.name} ${({ goal: 'buteur', assist: 'passeur décisif', dec: 'décisif (but ou passe)' })[x.s.role]}` : x.label;
+      slip.push({ mid: f.id, match: `${f.home.name} – ${f.away.name}`, date: f.date, xg: { h: p.xgHome, a: p.xgAway }, t: x.t, ...x.s, label, prob: x.prob, odds: x.odds, key: x.key });
+    }
+    saveSlip(slip); b.classList.toggle('on', i < 0);
+  });
+}
+
+function drawSlipBar() {
+  let bar = $('#slipbar');
+  const slip = getSlip();
+  if (!slip.length) { if (bar) bar.remove(); return; }
+  if (!bar) { bar = document.createElement('button'); bar.id = 'slipbar'; document.body.appendChild(bar); bar.onclick = openSlip; }
+  bar.innerHTML = `🎟️ Mon combiné · ${slip.length} sélection${slip.length > 1 ? 's' : ''} <b>${pct(slipProb(slip))}</b>`;
+}
+function openSlip() {
+  const sh = $('#sheet');
+  let rendering = false;
+  const render = () => { rendering = true; try { renderInner(); } finally { rendering = false; } };
+  const renderInner = () => {
+    const slip = getSlip();
+    if (!slip.length) { sh.hidden = true; sh.innerHTML = ''; drawSlipBar(); return; }
+    const p = slipProb(slip);
+    const allOdds = slip.every(s => s.odds > 1);
+    const tot = allOdds ? slip.reduce((a, s) => a * s.odds, 1) : null;
+    const ev = tot ? p * tot - 1 : null;
+    const v = p < 1e-6 ? ['bad', '⛔ Sélections incompatibles'] : p >= 0.6 ? ['ok', '✅ Pari solide'] : p >= 0.4 ? ['mid', '👍 Jouable'] : p >= 0.2 ? ['warn', '⚠️ Risqué'] : ['bad', '🎲 Très risqué'];
+    const same = new Set(slip.map(s => s.mid)).size < slip.length;
+    sh.innerHTML = `<div class="panel"><div class="row between"><h3 style="margin:0">🎟️ Mon combiné</h3><button class="icon-btn" id="closeS">✕</button></div>
+      ${slip.map((s, i) => `<div class="slrow"><div class="grow"><div class="muted small">${esc(s.match)}</div><b>${esc(s.label)}</b><div class="muted small">seul : ${pct(s.prob)}</div></div>
+        <input class="slodd" data-i="${i}" inputmode="decimal" placeholder="cote" value="${s.odds ? String(s.odds).replace('.', ',') : ''}"><button class="icon-btn" data-rm="${i}">✕</button></div>`).join('')}
+      <div class="slres ${v[0]}"><div class="slp">${pct(p, 1)}</div><div>de chances de réussite selon mon modèle</div><div class="slv">${v[1]}</div></div>
+      ${tot ? `<div class="kv"><span>Cote totale</span><b>${odd(tot)}</b></div><div class="kv"><span>Cote « juste » selon le modèle</span><b>${p > 1e-6 ? odd(1 / p) : '–'}</b></div>
+        <div class="kv"><span>Verdict sur la cote</span><b class="${ev > 0.05 ? 'pos' : ev < -0.1 ? 'neg' : ''}">${p < 1e-6 ? 'impossible' : ev > 0.05 ? 'intéressante (+' + Math.round(ev * 100) + ' %)' : ev < -0.1 ? 'trop basse (' + Math.round(ev * 100) + ' %)' : 'correcte'}</b></div>`
+        : '<p class="muted small">Entre les cotes Winamax de chaque sélection pour savoir si le combiné vaut le coup.</p>'}
+      ${same ? '<p class="muted small">Plusieurs sélections sur le même match : leurs liens sont pris en compte (ex. « gagne » + « plus de 1,5 »), sauf pour les paris joueurs, comptés à part.</p>' : ''}
+      <div class="row"><button class="btn danger grow" id="clr">Vider</button><button class="btn primary grow" id="tojournal" ${tot ? '' : 'disabled style="opacity:.5"'}>＋ Mon journal</button></div></div>`;
+    sh.hidden = false;
+    $('#closeS').onclick = () => { sh.hidden = true; sh.innerHTML = ''; };
+    sh.onclick = (e) => { if (e.target === sh) { sh.hidden = true; sh.innerHTML = ''; } };
+    sh.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => { const x = getSlip(); x.splice(+b.dataset.rm, 1); saveSlip(x); render(); if (state.matchTab === 'simuler' && matchData) drawTab(); });
+    sh.querySelectorAll('.slodd').forEach(inp => inp.onchange = () => { if (rendering) return; const x = getSlip(); const v = parseFloat(inp.value.replace(',', '.')); if (!x[+inp.dataset.i]) return; x[+inp.dataset.i].odds = v > 1 ? v : null; saveSlip(x); setTimeout(render, 0); });
+    $('#clr').onclick = () => { if (confirm('Vider le combiné ?')) { saveSlip([]); render(); if (state.matchTab === 'simuler' && matchData) drawTab(); } };
+    $('#tojournal').onclick = () => { if (!tot) return; sh.hidden = true;
+      openBetSheet({ match: [...new Set(slip.map(s => s.match))].join(' + '), market: slip.length > 1 ? `Combiné (${slip.length})` : 'Simple', selection: slip.map(s => s.label).join(' + '), odds: +tot.toFixed(2), bookmaker: 'Winamax', modelProb: p }); };
+  };
+  render();
+}
+
 // ---------- Démarrage ----------
 document.addEventListener('error', (e) => { if (e.target.tagName === 'IMG') e.target.style.visibility = 'hidden'; }, true);
 if ('serviceWorker' in navigator) {
@@ -854,4 +997,4 @@ if ('serviceWorker' in navigator) {
   navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadController && !reloaded) { reloaded = true; location.reload(); } });
   navigator.serviceWorker.register('sw.js').then(r => r.update()).catch(() => {});
 }
-loadPrefs(); route();
+loadPrefs(); route(); drawSlipBar();
