@@ -188,18 +188,23 @@ function drawHome() {
     if (state.league !== 'all' && m.leagueKey !== state.league) return false;
     if (q && !(m.home.name + ' ' + m.away.name).toLowerCase().includes(q)) return false;
     if (state.day === 'fav') return isFav(m) && dayKey(m.date) >= today;
+    if (state.day === 'pick') return !!m.pick && dayKey(m.date) >= today;
     if (state.day === 'all') return dayKey(m.date) >= today || LIVE.includes(m.status);
     return dayKey(m.date) === state.day;
   });
   const dayLabel = (k) => (k === today ? "Aujourd'hui" : k === tomorrow ? 'Demain' : F({ weekday: 'short', day: 'numeric' }).format(new Date(k + 'T12:00:00Z')));
-  const chip = (attr, k, l, on) => `<button class="chip ${on ? 'on' : ''}" data-${attr}="${esc(k)}">${esc(l)}</button>`;
+  const chip = (attr, k, l, on, cls = '') => `<button class="chip ${cls} ${on ? 'on' : ''}" data-${attr}="${esc(k)}">${esc(l)}</button>`;
+  const emo = Object.fromEntries(d.leagues.map(l => [l.key, l.emoji || '⚽']));
+  const upcoming = d.matches.filter(m => dayKey(m.date) >= today || LIVE.includes(m.status));
+  const count = (k) => upcoming.filter(m => m.leagueKey === k && (!state.winamaxOnly || !anyWx || m.hasWinamax)).length;
+  const nPicks = upcoming.filter(m => m.pick).length;
 
   let h = '';
   if (d.errors && d.errors.length) h += `<details class="notice bad small"><summary>${d.errors.length} source(s) en erreur</summary>${d.errors.map(e => `<div>${esc(e)}</div>`).join('')}</details>`;
   h += `<div class="filters">
     <input class="search" type="search" placeholder="Rechercher une équipe" value="${esc(state.q)}" id="q">
-    <div class="chips">${chip('day', 'all', 'Tous', state.day === 'all')}${chip('day', 'fav', '★', state.day === 'fav')}${days.map(k => chip('day', k, dayLabel(k), state.day === k)).join('')}</div>
-    <div class="chips">${chip('league', 'all', 'Toutes', state.league === 'all')}${d.leagues.map(l => chip('league', l.key, l.short || l.name, state.league === l.key)).join('')}</div>
+    <div class="chips wrap">${chip('day', 'all', '📅 Tous', state.day === 'all')}${chip('day', 'pick', `🔥 À prendre${nPicks ? ' (' + nPicks + ')' : ''}`, state.day === 'pick', 'hot')}${chip('day', 'fav', '★ Favoris', state.day === 'fav')}${days.map(k => chip('day', k, dayLabel(k), state.day === k)).join('')}</div>
+    <div class="lgrid">${chip('league', 'all', '🌍 Toutes', state.league === 'all')}${d.leagues.filter(l => count(l.key) || state.league === l.key).map(l => chip('league', l.key, `${l.emoji || '⚽'} ${l.short || l.name}`, state.league === l.key)).join('')}</div>
   </div>`;
   if (!list.length) h += `<div class="empty">Aucun match pour ce filtre.</div>`;
 
@@ -207,7 +212,7 @@ function drawHome() {
   for (const m of list) {
     const dk = dayKey(m.date);
     if (dk !== lastDay) { h += `<div class="day">${esc(dk === today ? "Aujourd'hui" : dk === tomorrow ? 'Demain' : fmtDay(m.date))}</div>`; lastDay = dk; lastLeague = ''; }
-    if (m.leagueKey !== lastLeague) { h += `<div class="league">${esc(m.leagueName)}</div>`; lastLeague = m.leagueKey; }
+    if (m.leagueKey !== lastLeague) { h += `<div class="league">${emo[m.leagueKey] || '⚽'} ${esc(m.leagueName)}</div>`; lastLeague = m.leagueKey; }
     h += matchRow(m, isFav(m));
   }
   h += `<label class="toggle-line"><input type="checkbox" id="wx" ${state.winamaxOnly ? 'checked' : ''}> Seulement les matchs cotés sur Winamax</label>`;
@@ -235,6 +240,7 @@ function matchRow(m, fav) {
     <div class="mhead"><span class="${live ? '' : 'muted'}">${time}</span>${tags.length ? `<span class="tags">${tags.join('')}</span>` : ''}</div>
     <div class="mline">${logo(m.home.logo, 'lg-m')}<span class="tname">${esc(m.home.name)}</span>${sc('home')}</div>
     <div class="mline">${logo(m.away.logo, 'lg-m')}<span class="tname">${esc(m.away.name)}</span>${sc('away')}</div>
+    ${m.pick && m.status === 'NS' ? `<div class="pickbar">🔥 <b>Pari à prendre</b><span>${esc(m.pick.label)}</span><b class="pp-odd">${odd(m.pick.price)}</b></div>` : ''}
     ${o && !done ? `<div class="obar">${btn(o.home, esc(m.home.name))}${btn(o.draw, 'Nul')}${btn(o.away, esc(m.away.name))}</div>` : ''}
   </a>`;
 }
@@ -318,7 +324,13 @@ function tabEssentiel() {
   const d = matchData, f = d.fixture, p = d.prediction;
   const h2h = (d.markets || []).find(m => m.market === 'h2h');
   const out = (s) => h2h && h2h.outcomes.find(o => o.side === s);
-  let h = alertsBlock(true);
+  let h = '';
+  if (d.pick && f.status === 'NS') h += `<div class="card pickcard"><div class="pk-title">🔥 Pari à prendre</div>
+    <div class="pk-sel">${esc(d.pick.label)} <small>· ${esc(d.pick.market)}</small></div>
+    <div class="pk-odd">${odd(d.pick.price)} <small>Winamax</small></div>
+    <div class="kv"><span>Mon modèle</span><b>${pct(d.pick.model)}</b></div><div class="kv"><span>Marché</span><b>${pct(d.pick.marketAvg)}</b></div>
+    <p class="muted small">Sélection automatique : probabilité du modèle ≥ 50 %, au moins 4 pts au-dessus du marché, cote entre 1,40 et 2,60, fiabilité moyenne ou forte, peu d'absences. Ce n'est jamais une garantie.</p></div>`;
+  h += alertsBlock(true);
   if (p) {
     const col = (s, l, prob) => {
       const o = out(s), wx = o && o.books.find(b => b.key === 'winamax_fr');

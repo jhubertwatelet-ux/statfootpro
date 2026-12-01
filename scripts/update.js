@@ -16,15 +16,21 @@ const ODDS_MONTHLY = +(process.env.ODDS_MONTHLY_CREDITS || 500);
 const ODDS_RESERVE = 20;
 
 const ALL = {
-  ucl: { slug: 'uefa.champions', name: 'Ligue des champions', short: 'LDC', oddsKey: 'soccer_uefa_champs_league' },
-  uel: { slug: 'uefa.europa', name: 'Ligue Europa', short: 'Europa', oddsKey: 'soccer_uefa_europa_league' },
-  uecl: { slug: 'uefa.europa.conf', name: 'Conference League', short: 'Conference', oddsKey: 'soccer_uefa_europa_conference_league' },
-  epl: { slug: 'eng.1', name: 'Premier League', short: 'PL', oddsKey: 'soccer_epl' },
-  laliga: { slug: 'esp.1', name: 'LaLiga', short: 'LaLiga', oddsKey: 'soccer_spain_la_liga' },
-  bundesliga: { slug: 'ger.1', name: 'Bundesliga', short: 'Bundesliga', oddsKey: 'soccer_germany_bundesliga' },
-  seriea: { slug: 'ita.1', name: 'Serie A', short: 'Serie A', oddsKey: 'soccer_italy_serie_a' },
-  turquie: { slug: 'tur.1', name: 'Süper Lig (Turquie)', short: 'Turquie', oddsKey: 'soccer_turkey_super_league' },
-  ligue1: { slug: 'fra.1', name: 'Ligue 1', short: 'Ligue 1', oddsKey: 'soccer_france_ligue_one' },
+  ucl: { slug: 'uefa.champions', name: 'Ligue des champions', short: 'LDC', emoji: '⭐', oddsKey: 'soccer_uefa_champs_league' },
+  uel: { slug: 'uefa.europa', name: 'Ligue Europa', short: 'Europa', emoji: '🟠', oddsKey: 'soccer_uefa_europa_league' },
+  uecl: { slug: 'uefa.europa.conf', name: 'Conference League', short: 'Conférence', emoji: '🟢', oddsKey: 'soccer_uefa_europa_conference_league' },
+  ligue1: { slug: 'fra.1', name: 'Ligue 1', short: 'Ligue 1', emoji: '🇫🇷', oddsKey: 'soccer_france_ligue_one' },
+  epl: { slug: 'eng.1', name: 'Premier League', short: 'Premier League', emoji: '🇬🇧', oddsKey: 'soccer_epl' },
+  laliga: { slug: 'esp.1', name: 'LaLiga', short: 'LaLiga', emoji: '🇪🇸', oddsKey: 'soccer_spain_la_liga' },
+  bundesliga: { slug: 'ger.1', name: 'Bundesliga', short: 'Bundesliga', emoji: '🇩🇪', oddsKey: 'soccer_germany_bundesliga' },
+  seriea: { slug: 'ita.1', name: 'Serie A', short: 'Serie A', emoji: '🇮🇹', oddsKey: 'soccer_italy_serie_a' },
+  turquie: { slug: 'tur.1', name: 'Süper Lig (Turquie)', short: 'Turquie', emoji: '🇹🇷', oddsKey: 'soccer_turkey_super_league' },
+  cdf: { slug: 'fra.coupe_de_france', name: 'Coupe de France', short: 'Coupe de France', emoji: '🏆', cup: true, oddsKey: 'soccer_france_coupe_de_france' },
+  facup: { slug: 'eng.fa', name: 'FA Cup (Angleterre)', short: 'FA Cup', emoji: '🏆', cup: true, oddsKey: 'soccer_fa_cup' },
+  eflcup: { slug: 'eng.league_cup', name: 'Coupe de la Ligue anglaise', short: 'League Cup', emoji: '🏆', cup: true, oddsKey: 'soccer_england_efl_cup' },
+  copa: { slug: 'esp.copa_del_rey', name: 'Coupe du Roi (Espagne)', short: 'Coupe du Roi', emoji: '🏆', cup: true, oddsKey: 'soccer_spain_copa_del_rey' },
+  dfb: { slug: 'ger.dfb_pokal', name: "Coupe d'Allemagne", short: 'DFB-Pokal', emoji: '🏆', cup: true, oddsKey: 'soccer_germany_dfb_pokal' },
+  coppa: { slug: 'ita.coppa_italia', name: "Coupe d'Italie", short: 'Coppa Italia', emoji: '🏆', cup: true, oddsKey: 'soccer_italy_coppa_italia' },
 };
 const LEAGUES = (process.env.LEAGUES || Object.keys(ALL).join(',')).split(',').map(s => s.trim()).filter(k => ALL[k]).map(k => ({ key: k, ...ALL[k] }));
 
@@ -318,6 +324,16 @@ async function run() {
         if (lam.error) errs.model = lam.error;
         else { matrix = model.scoreMatrix(lam.lh, lam.la); pred = { ...model.summary(matrix, lam.lh, lam.la), reliability: lam.reliability, reliabilityReason: lam.reliabilityReason }; }
       } else errs.model = 'Pas encore assez de résultats dans cette compétition';
+      // Modèle de secours (coupes, début de compétition) : uniquement la forme récente des deux équipes
+      if (!pred && form.home10.n >= 5 && form.away10.n >= 5) {
+        const cl = (x) => Math.min(4, Math.max(0.2, x));
+        const r = (s, k) => s[k] / s.n;
+        const lh = cl((r(form.home10, 'gf') + r(form.away10, 'ga')) / 2), la = cl((r(form.away10, 'gf') + r(form.home10, 'ga')) / 2);
+        matrix = model.scoreMatrix(lh, la);
+        pred = { ...model.summary(matrix, lh, la), reliability: 'faible', basic: true,
+          reliabilityReason: 'modèle simplifié (coupe ou début de compétition) : basé seulement sur les 10 derniers matchs de chaque équipe, sans tenir compte du niveau des adversaires ni du terrain' };
+        delete errs.model;
+      }
 
       // Cotes
       let markets = [];
@@ -402,9 +418,26 @@ async function run() {
       for (const x of injuries || []) alerts.push({ name: x.player });
       if (lineups.available) for (const t of lineups.teams) for (const p of t.missingRegulars || []) alerts.push({ name: p.name });
 
+      // « Pari à prendre » : cote intéressante ET risque limité (critères stricts, jamais une garantie)
+      let pick = null;
+      if (pred && f.status === 'NS' && pred.reliability !== 'faible' && alerts.length < 4) {
+        for (const m of markets) {
+          if (!['h2h', 'totals', 'btts', 'double_chance', 'draw_no_bet'].includes(m.market)) continue;
+          for (const o of m.outcomes) {
+            const wx = o.books.find(b => b.key === 'winamax_fr');
+            const price = wx ? wx.price : null;
+            if (!price || o.model == null || o.marketAvg == null) continue;
+            const evv = o.model * price - 1;
+            if (o.model >= 0.5 && o.edge >= 0.04 && price >= 1.4 && price <= 2.6 && evv >= 0.05 && (!pick || evv > pick.ev)) {
+              pick = { market: m.label, label: o.label.replace(/^[12N] · /, ''), price, model: o.model, marketAvg: o.marketAvg, edge: o.edge, ev: evv };
+            }
+          }
+        }
+      }
+
       writeJSON(`match/${f.id}.json`, {
         fixture: f, standings: table && table.map(r => ({ rank: r.rank, team: r.team, points: r.points, goalsDiff: r.goalsDiff, all: r.all, home: r.home, away: r.away })), rows, form, h2h, prediction: pred, markets, errors: errs,
-        oddsMeta: ev && oddsAt ? { cachedAt: oddsAt } : null, lineups, probable, injuries,
+        oddsMeta: ev && oddsAt ? { cachedAt: oddsAt } : null, lineups, probable, injuries, pick,
         analysis: analysis({ fix: f, pred, form, rows, h2h, markets, alerts, lineups }), generatedAt: now,
       });
 
@@ -421,7 +454,7 @@ async function run() {
       outMatches.push({
         id: f.id, date: f.date, ts: f.ts, status: f.status, leagueKey: lg.key, leagueName: lg.name, slug: lg.slug, home: f.home, away: f.away, goals: f.goals,
         hasWinamax: !!(ev && ev.bookmakers.some(b => b.key === 'winamax_fr')), odds: ev ? odds.h2hSummary(ev) : null,
-        value: !!(h2hM && h2hM.outcomes.some(o => o.edge != null && o.edge >= 0.05)), alerts: alerts.length, lineups: !!lineups.available,
+        value: !!(h2hM && h2hM.outcomes.some(o => o.edge != null && o.edge >= 0.05)), pick, alerts: alerts.length, lineups: !!lineups.available,
       });
     }
 
@@ -449,7 +482,7 @@ async function run() {
   // Vérifie qu'ESPN autorise les requêtes directes depuis le navigateur (CORS)
   let cors = null;
   try { const r = await fetch(`${ESPN}/eng.1/scoreboard`, { headers: { Origin: 'https://example.github.io' } }); cors = r.headers.get('access-control-allow-origin'); } catch { /* ignoré */ }
-  writeJSON('matches.json', { espnCors: cors, matches: outMatches, leagues: LEAGUES.map(l => ({ key: l.key, name: l.name, short: l.short })), errors: [...new Set(errors)], updatedAt: now, quota: state.quota, bookmakers: BOOKMAKERS.split(',') });
+  writeJSON('matches.json', { espnCors: cors, matches: outMatches, leagues: LEAGUES.map(l => ({ key: l.key, name: l.name, short: l.short, emoji: l.emoji, cup: !!l.cup })), errors: [...new Set(errors)], updatedAt: now, quota: state.quota, bookmakers: BOOKMAKERS.split(',') });
   writeJSON('predictions.json', predictions);
   writeJSON('_espn_state.json', state);
   console.log(`OK : ${outMatches.length} matchs, ${espnCalls} appels ESPN, ${errors.length} erreur(s)`, errors);
