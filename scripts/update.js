@@ -36,7 +36,7 @@ const H = 3600e3;
 const ymd = (t) => new Date(t).toISOString().slice(0, 10).replace(/-/g, '');
 
 const state = readJSON('_espn_state.json', { cache: {}, starters: {}, odds: { list: {} }, quota: {}, lastFull: 0 });
-state.odds = state.odds || { list: {} }; state.cache = state.cache || {}; state.starters = state.starters || {};
+state.odds = state.odds || { list: {} }; state.cache = state.cache || {}; delete state.starters; state.sheets = state.sheets || {};
 const errors = [];
 
 // ---------- ESPN (avec cache) ----------
@@ -99,6 +99,26 @@ const REASON_FR = [[/suspen|red card|yellow/i, 'Suspension'], [/hamstring/i, 'Is
   [/calf/i, 'Mollet'], [/groin|adductor/i, 'Adducteurs'], [/muscle/i, 'Muscle'], [/back/i, 'Dos'], [/foot|toe/i, 'Pied'], [/shoulder/i, 'Épaule'], [/hip/i, 'Hanche'],
   [/achilles/i, "Tendon d'Achille"], [/head|concussion/i, 'Tête / commotion'], [/ill|sick/i, 'Maladie'], [/knock/i, 'Coup'], [/fitness/i, 'Condition physique']];
 const tr = (list, v) => { for (const [re, t] of list) if (re.test(v || '')) return t; return v || ''; };
+
+// ---------- Feuilles de match (compos) ----------
+const mapPlayer = (p) => ({ name: p.athlete.displayName, short: p.athlete.shortName || p.athlete.displayName, number: p.jersey || null,
+  pos: p.position && p.position.abbreviation || null, place: p.formationPlace ? +p.formationPlace : null });
+function sheetFromSummary(s) {
+  const out = {};
+  for (const r of s.rosters || []) {
+    if (!r.roster || !r.roster.some(p => p.starter)) continue;
+    out[String(r.team.id)] = { formation: r.formation || null, color: r.team.color || null, alt: r.team.alternateColor || null,
+      xi: r.roster.filter(p => p.starter).map(mapPlayer), subs: r.roster.filter(p => !p.starter).map(mapPlayer) };
+  }
+  return out;
+}
+async function pastSheet(slug, id) {
+  if (state.sheets[id]) return state.sheets[id];
+  const sh = sheetFromSummary(await espn(`${ESPN}/${slug}/summary?event=${id}`, null));
+  for (const k of Object.keys(sh)) delete sh[k].subs; // on ne garde que l'essentiel
+  state.sheets[id] = sh;
+  return sh;
+}
 
 // ---------- Forme, classement, analyse ----------
 function formStats(teamId, fixtures, n) {
@@ -310,44 +330,39 @@ async function run() {
         }
       } else errs.odds = oddsEvents.length ? 'Match non trouvé chez les bookmakers' : 'Cotes pas encore relevées';
 
-      // Compos : à partir de H-100 min et jusqu'à 3 h après le coup d'envoi
+      // Compos officielles : à partir de H-100 min et jusqu'à 3 h après le coup d'envoi
       const prevDetail = readJSON(`match/${f.id}.json`, null);
       let lineups = prevDetail && prevDetail.lineups && prevDetail.lineups.available ? prevDetail.lineups : { available: false };
       const inWindow = f.ts - now < 100 * 60e3 && now - f.ts < 3 * H;
       if (!lineups.available && inWindow) {
         try {
-          const s = await espn(`${ESPN}/${lg.slug}/summary?event=${f.id}`, null);
-          const ros = (s.rosters || []).filter(t => Array.isArray(t.roster) && t.roster.some(p => p.starter));
-          if (ros.length === 2) {
-            lineups = { available: true, checkedAt: now, teams: ros.map(t => ({
-              teamId: String(t.team.id), name: t.team.shortDisplayName || t.team.displayName, formation: t.formation || null,
-              startXI: t.roster.filter(p => p.starter).map(p => ({ name: p.athlete.displayName, number: p.jersey, pos: p.position && p.position.abbreviation })),
-              subs: t.roster.filter(p => !p.starter).map(p => ({ name: p.athlete.displayName, number: p.jersey, pos: p.position && p.position.abbreviation })),
-            })) };
+          const sh = sheetFromSummary(await espn(`${ESPN}/${lg.slug}/summary?event=${f.id}`, null));
+          if (sh[f.home.id] && sh[f.away.id]) {
+            lineups = { available: true, checkedAt: now, teams: [f.home, f.away].map(t => ({ teamId: t.id, name: t.name, ...sh[t.id], startXI: sh[t.id].xi, xi: undefined })) };
           } else lineups = { available: false, checkedAt: now };
         } catch (e) { lineups = { available: false, error: 'Compos : ' + e.message }; }
       }
 
-      // Titulaires habituels absents (comparaison avec les 3 derniers matchs de la compétition)
+      // Dernières compos de chaque équipe dans cette compétition (pour la compo probable et les titulaires habituels)
+      const history = {};
+      if (f.status === 'NS' || lineups.available) {
+        for (const t of [f.home, f.away]) {
+          const last3 = finished.filter(m => (m.home.id === t.id || m.away.id === t.id) && m.ts < f.ts).slice(0, 3);
+          history[t.id] = [];
+          for (const m of last3) {
+            try { const sh = await pastSheet(lg.slug, m.id); if (sh[t.id]) history[t.id].push({ m, sheet: sh[t.id] }); } catch { /* ignoré */ }
+          }
+        }
+      }
+
+      // Titulaires habituels absents
       if (lineups.available) {
         for (const t of lineups.teams) {
-          const last3 = finished.filter(m => (m.home.id === t.teamId || m.away.id === t.teamId) && m.ts < f.ts).slice(0, 3);
+          const hist = history[t.teamId] || [];
           const count = {};
-          let of = 0;
-          for (const m of last3) {
-            let st = state.starters[m.id];
-            if (!st) {
-              try {
-                const s = await espn(`${ESPN}/${lg.slug}/summary?event=${m.id}`, null);
-                st = {}; for (const r of s.rosters || []) st[String(r.team.id)] = (r.roster || []).filter(p => p.starter).map(p => p.athlete.displayName);
-                state.starters[m.id] = st;
-              } catch { continue; }
-            }
-            if (!st[t.teamId]) continue;
-            of++; for (const n of st[t.teamId]) count[n] = (count[n] || 0) + 1;
-          }
-          const xi = new Set(t.startXI.map(p => p.name)), bench = new Set(t.subs.map(p => p.name));
-          t.missingRegulars = of >= 2 ? Object.entries(count).filter(([n, c]) => c >= 2 && !xi.has(n)).map(([n, c]) => ({ name: n, starts: c, of, status: bench.has(n) ? 'remplaçant' : 'absent du groupe' })) : [];
+          for (const h of hist) for (const p of h.sheet.xi) count[p.name] = (count[p.name] || 0) + 1;
+          const xi = new Set(t.startXI.map(p => p.name)), bench = new Set((t.subs || []).map(p => p.name));
+          t.missingRegulars = hist.length >= 2 ? Object.entries(count).filter(([n, c]) => c >= 2 && !xi.has(n)).map(([n, c]) => ({ name: n, starts: c, of: hist.length, status: bench.has(n) ? 'remplaçant' : 'absent du groupe' })) : [];
         }
       }
 
@@ -368,13 +383,28 @@ async function run() {
         if (!okInj) injuries = null;
       }
 
+      // Compo probable = dernière compo dans la compétition, sans les joueurs déclarés absents
+      let probable = null;
+      if (!lineups.available && f.status === 'NS') {
+        const out = new Set((injuries || []).filter(x => x.status === 'Absent' || x.status === 'Suspendu').map(x => x.player));
+        const teams = [f.home, f.away].map(t => {
+          const h = (history[t.id] || [])[0];
+          if (!h) return null;
+          const opp = h.m.home.id === t.id ? h.m.away.name : h.m.home.name;
+          return { teamId: t.id, name: t.name, formation: h.sheet.formation, color: h.sheet.color, alt: h.sheet.alt,
+            startXI: h.sheet.xi.map(p => ({ ...p, out: out.has(p.name) })), basedOn: { date: h.m.date, opp } };
+        });
+        if (teams.some(Boolean)) probable = { teams };
+      }
+      if (lineups.available) lineups.teams.forEach(t => { const h = (history[t.teamId] || [])[0]; if (h && !t.color) { t.color = h.sheet.color; t.alt = h.sheet.alt; } });
+
       const alerts = [];
       for (const x of injuries || []) alerts.push({ name: x.player });
       if (lineups.available) for (const t of lineups.teams) for (const p of t.missingRegulars || []) alerts.push({ name: p.name });
 
       writeJSON(`match/${f.id}.json`, {
-        fixture: f, standings: table && table.map(r => ({ rank: r.rank, team: r.team, points: r.points, goalsDiff: r.goalsDiff, all: r.all })), rows, form, h2h, prediction: pred, markets, errors: errs,
-        oddsMeta: ev && oddsAt ? { cachedAt: oddsAt } : null, lineups, injuries,
+        fixture: f, standings: table && table.map(r => ({ rank: r.rank, team: r.team, points: r.points, goalsDiff: r.goalsDiff, all: r.all, home: r.home, away: r.away })), rows, form, h2h, prediction: pred, markets, errors: errs,
+        oddsMeta: ev && oddsAt ? { cachedAt: oddsAt } : null, lineups, probable, injuries,
         analysis: analysis({ fix: f, pred, form, rows, h2h, markets, alerts, lineups }), generatedAt: now,
       });
 
@@ -407,7 +437,7 @@ async function run() {
 
   // Nettoyage
   for (const k of Object.keys(state.cache)) if (now - state.cache[k].at > 3 * 864e5) delete state.cache[k];
-  const keepStarters = Object.entries(state.starters).slice(-400); state.starters = Object.fromEntries(keepStarters);
+  state.sheets = Object.fromEntries(Object.entries(state.sheets).slice(-300));
   for (const k of Object.keys(state.odds.list)) if (now - state.odds.list[k].at > 3 * 864e5) delete state.odds.list[k];
   const keep = new Set(outMatches.map(m => String(m.id)));
   const dir = path.join(OUT, 'match');

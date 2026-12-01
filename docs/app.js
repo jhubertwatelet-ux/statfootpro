@@ -211,23 +211,20 @@ function drawHome() {
 
 function matchRow(m, fav) {
   const live = LIVE.includes(m.status), done = DONE.includes(m.status);
-  const time = live ? `<span class="live">${esc(m.status === 'HT' ? 'MI-TEMPS' : m.clock || 'EN COURS')}</span>` : done ? '<span class="muted">Terminé</span>' : m.status === 'PST' ? '<span class="muted">Reporté</span>' : fmtTime(m.date);
+  const time = live ? `<span class="live">● ${esc(m.status === 'HT' ? 'Mi-temps' : m.clock || 'En cours')}</span>` : done ? 'Terminé' : m.status === 'PST' ? 'Reporté' : fmtTime(m.date);
   const o = m.odds;
-  const sc = (s) => ((live || done) && m.goals && m.goals[s] != null ? `<b class="sc">${m.goals[s]}</b>` : '');
-  const cell = (x, l) => `<span class="o"><small>${l}</small>${x && x.winamax ? odd(x.winamax) : '–'}</span>`;
+  const sc = (s) => ((live || done) && m.goals && m.goals[s] != null ? `<b class="sc ${live ? 'live-sc' : ''}">${m.goals[s]}</b>` : '');
   const tags = [];
   if (m.value) tags.push('<span class="tag val">Value</span>');
-  if (m.alerts) tags.push(`<span class="tag warn">⚠ ${m.alerts}</span>`);
-  if (m.lineups) tags.push('<span class="tag ok">Compos</span>');
+  if (m.alerts) tags.push(`<span class="tag warn">⚠ ${m.alerts} absence${m.alerts > 1 ? 's' : ''}</span>`);
+  if (m.lineups) tags.push('<span class="tag ok">Compos officielles</span>');
   if (fav) tags.push('<span class="tag fav">★</span>');
-  return `<a class="mrow" href="#/match/${m.id}">
-    <div class="mtime">${time}</div>
-    <div class="mteams">
-      <div class="tm">${logo(m.home.logo, 'lg-s')}<span>${esc(m.home.name)}</span>${sc('home')}</div>
-      <div class="tm">${logo(m.away.logo, 'lg-s')}<span>${esc(m.away.name)}</span>${sc('away')}</div>
-      ${tags.length ? `<div class="tags">${tags.join('')}</div>` : ''}
-    </div>
-    ${o && !done ? `<div class="modds">${cell(o.home, '1')}${cell(o.draw, 'N')}${cell(o.away, '2')}</div>` : ''}
+  const btn = (x, l) => `<span class="ob"><small>${l}</small><b>${x && x.winamax ? odd(x.winamax) : '–'}</b></span>`;
+  return `<a class="mcard" href="#/match/${m.id}">
+    <div class="mhead"><span class="${live ? '' : 'muted'}">${time}</span>${tags.length ? `<span class="tags">${tags.join('')}</span>` : ''}</div>
+    <div class="mline">${logo(m.home.logo, 'lg-m')}<span class="tname">${esc(m.home.name)}</span>${sc('home')}</div>
+    <div class="mline">${logo(m.away.logo, 'lg-m')}<span class="tname">${esc(m.away.name)}</span>${sc('away')}</div>
+    ${o && !done ? `<div class="obar">${btn(o.home, esc(m.home.name))}${btn(o.draw, 'Nul')}${btn(o.away, esc(m.away.name))}</div>` : ''}
   </a>`;
 }
 
@@ -254,10 +251,10 @@ function drawMatch() {
   const team = (t) => `<div class="ht">${logo(t.logo, 'lg-l')}<div class="tn">${esc(t.name)}</div><button class="star ${favT(t) ? 'on' : ''}" data-team="${esc(t.id)}" data-name="${esc(t.name)}" aria-label="Équipe favorite">★</button></div>`;
   view.innerHTML = `<div class="hero">
       ${team(f.home)}
-      <div class="hmid">${live || done ? `<div class="score">${f.goals.home ?? ''}–${f.goals.away ?? ''}</div><div class="${live ? 'live' : 'muted'} small">${live ? esc(f.status === 'HT' ? 'MI-TEMPS' : f.clock || 'EN COURS') : 'Terminé'}</div>` : `<div class="score">${fmtTime(f.date)}</div><div class="muted small">${esc(fmtDay(f.date))}</div>`}</div>
+      <div class="hmid">${live || done ? `<div class="score">${f.goals.home ?? ''}<span>–</span>${f.goals.away ?? ''}</div><div class="${live ? 'live' : 'muted'}">${live ? '● ' + esc(f.status === 'HT' ? 'Mi-temps' : f.clock || 'En cours') : 'Terminé'}</div>` : `<div class="score">${fmtTime(f.date)}</div><div class="muted">${esc(fmtDay(f.date))}</div>`}</div>
       ${team(f.away)}
     </div>
-    <div class="seg">${TABS.map(([k, l]) => `<button class="${state.matchTab === k ? 'on' : ''}" data-tab="${k}">${l}${k === 'compos' && d.lineups && d.lineups.available ? ' ✓' : ''}</button>`).join('')}</div>
+    <div class="utabs">${TABS.map(([k, l]) => `<button class="${state.matchTab === k ? 'on' : ''}" data-tab="${k}">${l}${k === 'compos' && d.lineups && d.lineups.available ? ' <i class="dot"></i>' : ''}</button>`).join('')}</div>
     <div id="tabc"></div>`;
   view.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { state.matchTab = b.dataset.tab; view.querySelectorAll('[data-tab]').forEach(x => x.classList.toggle('on', x === b)); drawTab(); });
   view.querySelectorAll('[data-team]').forEach(b => b.onclick = () => {
@@ -276,6 +273,9 @@ function drawTab() {
   c.querySelectorAll('[data-addbet]').forEach(b => b.onclick = (e) => { e.preventDefault(); openBetSheet(JSON.parse(b.dataset.addbet)); });
   c.querySelectorAll('[data-goto]').forEach(b => b.onclick = () => { state.matchTab = b.dataset.goto; drawMatch(); });
   c.querySelectorAll('[data-formn]').forEach(b => b.onclick = () => { state.formN = +b.dataset.formn; saveUi(); drawTab(); });
+  c.querySelectorAll('[data-luteam]').forEach(b => b.onclick = () => { state.luTeam = b.dataset.luteam; drawTab(); });
+  c.querySelectorAll('[data-stteam]').forEach(b => b.onclick = () => { state.stTeam = b.dataset.stteam; drawTab(); });
+  c.querySelectorAll('[data-tbl]').forEach(b => b.onclick = () => { state.tblMode = b.dataset.tbl; drawTab(); });
   if (t === 'compos') bindCountdown();
 }
 
@@ -355,23 +355,61 @@ function tabParis() {
   return h;
 }
 
+// Maillot (SVG) coloré aux couleurs de l'équipe
+function jersey(color, num, dim) {
+  const c = /^[0-9a-f]{6}$/i.test(color || '') ? '#' + color : '#5b6b80';
+  const light = (() => { const h = c.slice(1); const r = parseInt(h.substr(0, 2), 16), g = parseInt(h.substr(2, 2), 16), b = parseInt(h.substr(4, 2), 16); return (r * 299 + g * 587 + b * 114) / 1000 > 150; })();
+  return `<svg viewBox="0 0 60 56" class="jer ${dim ? 'dim' : ''}" aria-hidden="true"><path d="M20 3 L8 8 L1 20 L10 26 L13 22 L13 53 L47 53 L47 22 L50 26 L59 20 L52 8 L40 3 Q30 11 20 3 Z" fill="${c}" stroke="rgba(0,0,0,.35)" stroke-width="1.5"/>
+    <text x="30" y="41" text-anchor="middle" font-size="19" font-weight="800" fill="${light ? '#111' : '#fff'}" font-family="system-ui,sans-serif">${esc(num ?? '')}</text></svg>`;
+}
+// Répartit les 11 titulaires en lignes selon la formation (ex. 4-2-3-1)
+function pitchRows(t) {
+  const xi = t.startXI.slice();
+  const P = (p) => String(p.pos || '').toUpperCase();
+  const gk = xi.find(p => P(p) === 'G' || P(p) === 'GK') || xi.find(p => p.place === 1) || xi[0];
+  const out = xi.filter(p => p !== gk);
+  const OPTA = { 2: 1, 3: 1, 4: 2, 5: 1, 6: 1, 7: 3, 8: 3, 9: 5, 10: 4, 11: 3 };
+  const cat = (p) => { const a = P(p);
+    if (/DM/.test(a)) return 2; if (/AM/.test(a)) return 4;
+    if (/^(CB|CD|LB|RB|D|SW|LWB|RWB|LCB|RCB)/.test(a) || /B$/.test(a)) return 1;
+    if (/^(F|CF|ST|S|LF|RF|LW|RW|W)/.test(a)) return 5; if (/M/.test(a)) return 3;
+    return OPTA[p.place] || 3; };
+  const side = (p) => { const a = P(p); if (/(^L|-L$)/.test(a)) return 0; if (/(^R|-R$)/.test(a)) return 2; return { 3: 0, 11: 0, 2: 2, 7: 2 }[p.place] ?? 1; };
+  out.sort((a, b) => cat(a) - cat(b) || (a.place || 0) - (b.place || 0));
+  let sizes = String(t.formation || '').split('-').map(Number).filter(n => n > 0);
+  if (sizes.reduce((a, b) => a + b, 0) !== out.length) { const g = {}; out.forEach(p => { g[cat(p)] = (g[cat(p)] || 0) + 1; }); sizes = Object.keys(g).sort().map(k => g[k]); }
+  const rows = []; let i = 0;
+  for (const n of sizes) { rows.push(out.slice(i, i + n).sort((a, b) => side(a) - side(b))); i += n; }
+  return [[gk], ...rows];
+}
+function pitchHTML(t, injuredNames) {
+  const rows = pitchRows(t).reverse(); // attaque en haut, gardien en bas
+  return `<div class="pitch"><div class="pl-box top"></div><div class="pl-mid"></div><div class="pl-box bot"></div>
+    ${rows.map(r => `<div class="prow">${r.map(p => `<div class="pp ${p.out ? 'out' : ''}">${jersey(t.color, p.number, p.out)}<div class="pn">${esc(lastName(p))}</div>${p.out ? '<div class="ptag">absent</div>' : ''}</div>`).join('')}</div>`).join('')}
+  </div>`;
+}
+const lastName = (p) => { const n = p.short || p.name || ''; const parts = n.split(' '); return parts.length > 1 && parts[0].endsWith('.') ? parts.slice(1).join(' ') : n; };
+
 function tabCompos() {
   const d = matchData, f = d.fixture, lu = d.lineups;
-  let h = alertsBlock(false);
-  if (!lu || !lu.available) {
-    h += `<div class="card center"><h3>Compositions</h3>
-      <p>${lu && lu.error ? esc(lu.error) : 'Pas encore publiées.'}</p>
-      <div class="countdown" id="cd">–</div>
-      <p class="muted small">Estimation : vers ${fmtTime(f.ts - 3600e3)} (≈ 1 h avant le match). Vérification automatique toutes les 15 min.</p></div>`;
-    return h;
+  const official = lu && lu.available;
+  const src = official ? lu.teams : (d.probable && d.probable.teams) || [];
+  const side = state.luTeam === 'away' ? 'away' : 'home';
+  const tm = src.find(t => t && t.teamId === String(f[side].id));
+  let h = `<div class="lu-head ${official ? 'off' : 'prob'}">${official ? '✅ Compos officielles' : 'Compos probables'}</div>`;
+  h += `<div class="teamtoggle">${['home', 'away'].map(k => `<button class="${side === k ? 'on' : ''}" data-luteam="${k}">${logo(f[k].logo, 'lg-s')} ${esc(f[k].name)}</button>`).join('')}</div>`;
+  if (!tm) {
+    h += `<div class="card center"><p>${official ? '' : 'Pas encore de compo probable pour cette équipe (aucun match récent trouvé).'}</p></div>`;
+  } else {
+    h += `<div class="formation">${esc(tm.formation || '')}</div>` + pitchHTML(tm);
+    if (!official && tm.basedOn) h += `<p class="foot">Basée sur le dernier match (${fmtShort(tm.basedOn.date)} contre ${esc(tm.basedOn.opp)})${tm.startXI.some(p => p.out) ? ', les joueurs déclarés absents sont grisés' : ''}. Remplacée automatiquement par la compo officielle dès sa sortie.</p>`;
+    if (official && tm.subs && tm.subs.length) {
+      const miss = new Set((tm.missingRegulars || []).map(p => p.name));
+      h += `<div class="card"><h3>Remplaçants</h3><div class="subs">${tm.subs.map(p => `<div class="${miss.has(p.name) ? 'warn-row' : ''}"><span class="n">${esc(p.number ?? '')}</span>${esc(p.name)}${miss.has(p.name) ? ' <small>· titulaire habituel</small>' : ''}</div>`).join('')}</div></div>`;
+    }
   }
-  for (const t of lu.teams) {
-    const missing = new Set((t.missingRegulars || []).map(p => p.name));
-    h += `<div class="card"><div class="row between"><h3>${esc(t.name)}</h3><span class="badge">${esc(t.formation || '')}</span></div>
-      <div class="xi">${t.startXI.map(p => `<div><span class="n">${esc(p.number ?? '')}</span>${esc(p.name)}<span class="pos-tag">${esc(p.pos || '')}</span></div>`).join('')}</div>
-      <details><summary>Remplaçants (${t.subs.length})</summary><div class="xi">${t.subs.map(p => `<div class="${missing.has(p.name) ? 'neg' : ''}"><span class="n">${esc(p.number ?? '')}</span>${esc(p.name)}${missing.has(p.name) ? ' <small>(habituel titulaire)</small>' : ''}</div>`).join('')}</div></details></div>`;
-  }
-  h += `<p class="foot">Source : ESPN (non officielle)${lu.checkedAt ? ' · vérifié ' + fmtDT(lu.checkedAt) : ''}</p>`;
+  if (!official && f.status === 'NS') h += `<div class="card center"><div class="muted">Compos officielles dans</div><div class="countdown" id="cd">–</div><div class="muted small">estimation ≈ 1 h avant le coup d'envoi</div></div>`;
+  h += alertsBlock(false);
   return h;
 }
 
@@ -387,36 +425,49 @@ function bindCountdown() {
   tick(); timers.push(setInterval(tick, 1000));
 }
 
-function formCard(team, s, row) {
-  if (!s || !s.n) return `<div class="card"><h3>${esc(team.name)}</h3><p class="muted">Forme indisponible.</p></div>`;
-  const r1 = (x) => (s.n ? (x / s.n).toFixed(1).replace('.', ',') : '–');
-  return `<div class="card"><div class="row between"><h3>${esc(team.name)}</h3><div class="form">${s.list.slice(0, 5).map(m => `<i class="${m.res}">${m.res}</i>`).join('')}</div></div>
-    <div class="kv"><span>Bilan (${s.n} m.)</span><b>${s.V}V ${s.N}N ${s.D}D</b></div>
-    <div class="kv"><span>Buts / match</span><b>${r1(s.gf)} marqués · ${r1(s.ga)} encaissés</b></div>
-    <div class="kv"><span>Plus de 2,5 buts</span><b>${s.over25}/${s.n}</b></div>
-    <div class="kv"><span>Les deux marquent</span><b>${s.btts}/${s.n}</b></div>
-    ${row && row.home && row.away ? `<div class="kv"><span>Saison dom. / ext.</span><b>${row.home.win}-${row.home.draw}-${row.home.lose} / ${row.away.win}-${row.away.draw}-${row.away.lose}</b></div>` : ''}
-    <details><summary>Derniers matchs</summary><div class="list-m">${s.list.map(m => `<div class="r"><span class="muted small">${fmtShort(m.date)}</span><span class="grow">${m.home ? 'vs' : '@'} ${esc(m.opp.name)}</span><span>${m.gf}-${m.ga}</span><span class="form"><i class="${m.res}">${m.res}</i></span></div>`).join('')}</div></details></div>`;
+function formBlock(team, s) {
+  if (!s || !s.n) return `<div class="card"><p class="muted">Forme indisponible.</p></div>`;
+  const w = (x) => (x / s.n * 100).toFixed(1);
+  return `<div class="card">
+    <div class="ftitle">${s.n} derniers matchs</div>
+    <div class="fbar"><i class="V" style="width:${w(s.V)}%"></i><i class="N" style="width:${w(s.N)}%"></i><i class="D" style="width:${w(s.D)}%"></i></div>
+    <div class="fcount"><div class="V"><b>${s.V}</b><small>Victoires</small></div><div class="N"><b>${s.N}</b><small>Nuls</small></div><div class="D"><b>${s.D}</b><small>Défaites</small></div></div>
+    <div class="fstats"><div><b>${(s.gf / s.n).toFixed(1).replace('.', ',')}</b><small>buts marqués / m.</small></div><div><b>${(s.ga / s.n).toFixed(1).replace('.', ',')}</b><small>encaissés / m.</small></div><div><b>${s.over25}/${s.n}</b><small>+2,5 buts</small></div><div><b>${s.btts}/${s.n}</b><small>les 2 marquent</small></div></div>
+  </div>
+  ${s.list.map(m => `<div class="gamerow"><div class="gdate">${F({ day: '2-digit', month: '2-digit' }).format(new Date(m.date))}</div>
+    <div class="gteams"><div class="${m.home ? 'me' : ''}">${esc(m.home ? team.name : m.opp.name)}<b>${m.home ? m.gf : m.ga}</b></div><div class="${!m.home ? 'me' : ''}">${esc(m.home ? m.opp.name : team.name)}<b>${m.home ? m.ga : m.gf}</b></div></div>
+    <div class="gres ${m.res}">${m.res}</div></div>`).join('')}`;
 }
 
 function tabStats() {
-  const d = matchData, f = d.fixture, n = state.formN;
-  let h = `<div class="chips">${[5, 10].map(k => `<button class="chip ${n === k ? 'on' : ''}" data-formn="${k}">${k} derniers</button>`).join('')}</div>`;
-  h += formCard(f.home, d.form && d.form['home' + n], d.rows && d.rows.home) + formCard(f.away, d.form && d.form['away' + n], d.rows && d.rows.away);
-  // Face-à-face
-  if (d.h2h && d.h2h.length) {
-    let w = 0, dr = 0, l = 0;
-    for (const m of d.h2h) { const hg = m.home.id === f.home.id ? m.goals.home : m.goals.away, ag = m.home.id === f.home.id ? m.goals.away : m.goals.home; if (hg > ag) w++; else if (hg === ag) dr++; else l++; }
-    h += `<div class="card"><h3>Face-à-face</h3><div class="kv"><span>${esc(f.home.name)} / nuls / ${esc(f.away.name)}</span><b>${w} / ${dr} / ${l}</b></div>
-      <details><summary>${d.h2h.length} derniers matchs</summary><div class="list-m">${d.h2h.map(m => `<div class="r"><span class="muted small">${fmtShort(m.date)}</span><span class="grow">${esc(m.home.name)} – ${esc(m.away.name)}</span><b>${m.goals.home}-${m.goals.away}</b></div>`).join('')}</div></details></div>`;
-  } else h += `<div class="card"><h3>Face-à-face</h3><p class="muted">${d.h2h ? 'Aucun récent.' : 'Indisponible.'}</p></div>`;
-  // Classement
-  if (d.standings && d.standings.length) {
-    const ids = [f.home.id, f.away.id];
-    const near = d.standings.filter(r => ids.includes(r.team.id));
-    h += `<div class="card"><h3>Classement</h3>${near.map(r => `<div class="kv"><span>${r.rank}. ${esc(r.team.name)}</span><b>${r.points} pts · ${r.all.played} j · ${r.goalsDiff > 0 ? '+' : ''}${r.goalsDiff}</b></div>`).join('')}
-      <details><summary>Classement complet</summary><div class="tscroll"><table><tr><th>#</th><th class="l">Équipe</th><th>J</th><th>Pts</th><th>Diff</th></tr>
-      ${d.standings.map(r => `<tr class="${ids.includes(r.team.id) ? 'hl' : ''}"><td>${r.rank}</td><td class="l">${esc(r.team.name)}</td><td>${r.all.played}</td><td><b>${r.points}</b></td><td>${r.goalsDiff > 0 ? '+' : ''}${r.goalsDiff}</td></tr>`).join('')}</table></div></details></div>`;
+  const d = matchData, f = d.fixture;
+  const k = state.stTeam || 'home';
+  let h = `<div class="teamtoggle three">${[['home', f.home.name], ['away', f.away.name], ['h2h', 'Face-à-face'], ['table', 'Classement']].map(([key, l]) => `<button class="${k === key ? 'on' : ''}" data-stteam="${key}">${esc(l)}</button>`).join('')}</div>`;
+  if (k === 'home' || k === 'away') {
+    h += `<div class="chips">${[5, 10].map(n => `<button class="chip ${state.formN === n ? 'on' : ''}" data-formn="${n}">${n} derniers</button>`).join('')}</div>`;
+    h += formBlock(f[k], d.form && d.form[k + state.formN]);
+    const row = d.rows && d.rows[k];
+    if (row && row.home && row.away) h += `<div class="card"><h3>Cette saison</h3><div class="kv"><span>À domicile</span><b>${row.home.win}V ${row.home.draw}N ${row.home.lose}D · ${row.home.goals.for}-${row.home.goals.against}</b></div><div class="kv"><span>À l'extérieur</span><b>${row.away.win}V ${row.away.draw}N ${row.away.lose}D · ${row.away.goals.for}-${row.away.goals.against}</b></div></div>`;
+  } else if (k === 'h2h') {
+    if (!d.h2h || !d.h2h.length) h += '<div class="card"><p class="muted">Aucune confrontation récente trouvée.</p></div>';
+    else {
+      let w = 0, dr = 0, l = 0;
+      for (const m of d.h2h) { const hg = m.home.id === f.home.id ? m.goals.home : m.goals.away, ag = m.home.id === f.home.id ? m.goals.away : m.goals.home; if (hg > ag) w++; else if (hg === ag) dr++; else l++; }
+      h += `<div class="card"><div class="fcount"><div class="V"><b>${w}</b><small>${esc(f.home.name)}</small></div><div class="N"><b>${dr}</b><small>Nuls</small></div><div class="D"><b>${l}</b><small>${esc(f.away.name)}</small></div></div></div>`;
+      h += d.h2h.map(m => `<div class="gamerow"><div class="gdate">${fmtShort(m.date)}</div><div class="gteams"><div>${esc(m.home.name)}<b>${m.goals.home}</b></div><div>${esc(m.away.name)}<b>${m.goals.away}</b></div></div></div>`).join('');
+    }
+  } else {
+    if (!d.standings || !d.standings.length) h += '<div class="card"><p class="muted">Classement indisponible.</p></div>';
+    else {
+      const mode = state.tblMode || 'all';
+      const ids = [String(f.home.id), String(f.away.id)];
+      const rows = d.standings.map(r => { const x = mode === 'all' ? r.all : r[mode]; return x ? { r, x, pts: mode === 'all' ? r.points : x.win * 3 + x.draw } : null; }).filter(Boolean);
+      if (mode !== 'all') rows.sort((a, b) => b.pts - a.pts || (b.x.goals.for - b.x.goals.against) - (a.x.goals.for - a.x.goals.against));
+      h += `<div class="chips">${[['all', 'Tous'], ['home', 'Domicile'], ['away', 'Extérieur']].map(([m, l]) => `<button class="chip ${mode === m ? 'on' : ''}" data-tbl="${m}">${l}</button>`).join('')}</div>
+        <div class="card tscroll"><table class="stand"><tr><th>#</th><th class="l">Équipe</th><th>MJ</th><th>V</th><th>N</th><th>D</th><th>B</th><th>Pts</th></tr>
+        ${rows.map((o, i) => `<tr class="${ids.includes(String(o.r.team.id)) ? 'hl' : ''}"><td>${mode === 'all' ? o.r.rank : i + 1}</td><td class="l">${logo(o.r.team.logo, 'lg-xs')} ${esc(o.r.team.name)}</td><td>${o.x.played}</td><td>${o.x.win}</td><td>${o.x.draw}</td><td>${o.x.lose}</td><td>${o.x.goals.for}:${o.x.goals.against}</td><td><b>${o.pts}</b></td></tr>`).join('')}
+        </table></div>`;
+    }
   }
   return h;
 }
