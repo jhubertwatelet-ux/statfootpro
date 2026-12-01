@@ -151,8 +151,10 @@ async function route(force) {
   clearTimers(); timersMatch.forEach(t => clearInterval(t)); timersMatch = [];
   const h = location.hash || '#/';
   const m = h.match(/^#\/match\/([\w-]+)/);
+  const pm = h.match(/^#\/past\/([\w-]+)(?:\?s=([\w.,-]*))?/);
   try {
-    if (m) await renderMatch(m[1]);
+    if (pm) await renderPast(pm[1], (pm[2] || '').split(',').filter(Boolean));
+    else if (m) await renderMatch(m[1]);
     else if (h.startsWith('#/bets')) renderBets();
     else if (h.startsWith('#/history')) await renderHistory();
     else if (h.startsWith('#/settings')) await renderSettings();
@@ -482,11 +484,11 @@ function formBlock(team, s) {
     <div class="ftitle">${s.n} derniers matchs</div>
     <div class="fbar"><i class="V" style="width:${w(s.V)}%"></i><i class="N" style="width:${w(s.N)}%"></i><i class="D" style="width:${w(s.D)}%"></i></div>
     <div class="fcount"><div class="V"><b>${s.V}</b><small>Victoires</small></div><div class="N"><b>${s.N}</b><small>Nuls</small></div><div class="D"><b>${s.D}</b><small>Défaites</small></div></div>
-    <div class="fstats"><div><b>${(s.gf / s.n).toFixed(1).replace('.', ',')}</b><small>buts marqués / m.</small></div><div><b>${(s.ga / s.n).toFixed(1).replace('.', ',')}</b><small>encaissés / m.</small></div><div><b>${s.over25}/${s.n}</b><small>+2,5 buts</small></div><div><b>${s.btts}/${s.n}</b><small>les 2 marquent</small></div></div>
+    <div class="fstats"><div><b>${(s.gf / s.n).toFixed(1).replace('.', ',')}</b><small>buts marqués / m.</small></div><div><b>${(s.ga / s.n).toFixed(1).replace('.', ',')}</b><small>encaissés / m.</small></div><div><b>${s.list.filter(m => m.gf > 0).length}/${s.n}</b><small>a marqué (+0,5 but)</small></div><div><b>${s.btts}/${s.n}</b><small>les 2 marquent</small></div></div>
   </div>
-  ${s.list.map(m => `<div class="gamerow"><div class="gdate">${F({ day: '2-digit', month: '2-digit' }).format(new Date(m.date))}</div>
+  ${s.list.map(m => `<a class="gamerow" href="#/past/${esc(m.id)}?s=${esc([m.slug, matchData.fixture.slug].filter(Boolean).join(','))}"><div class="gdate">${F({ day: '2-digit', month: '2-digit' }).format(new Date(m.date))}</div>
     <div class="gteams"><div class="${m.home ? 'me' : ''}">${esc(m.home ? team.name : m.opp.name)}<b>${m.home ? m.gf : m.ga}</b></div><div class="${!m.home ? 'me' : ''}">${esc(m.home ? m.opp.name : team.name)}<b>${m.home ? m.ga : m.gf}</b></div></div>
-    <div class="gres ${m.res}">${m.res}</div></div>`).join('')}`;
+    <div class="gres ${m.res}">${m.res}</div><span class="chev">›</span></a>`).join('')}`;
 }
 
 function tabStats() {
@@ -496,8 +498,8 @@ function tabStats() {
   if (k === 'home' || k === 'away') {
     h += `<div class="chips">${[5, 10].map(n => `<button class="chip ${state.formN === n ? 'on' : ''}" data-formn="${n}">${n} derniers</button>`).join('')}</div>`;
     h += formBlock(f[k], d.form && d.form[k + state.formN]);
-    const row = d.rows && d.rows[k];
-    if (row && row.home && row.away) h += `<div class="card"><h3>Cette saison</h3><div class="kv"><span>À domicile</span><b>${row.home.win}V ${row.home.draw}N ${row.home.lose}D · ${row.home.goals.for}-${row.home.goals.against}</b></div><div class="kv"><span>À l'extérieur</span><b>${row.away.win}V ${row.away.draw}N ${row.away.lose}D · ${row.away.goals.for}-${row.away.goals.against}</b></div></div>`;
+    const row = (d.rows && d.rows[k + 'Season']) || (d.rows && d.rows[k]);
+    if (row && row.home && row.away) h += `<div class="card"><h3>Cette saison${row.league ? ' · ' + esc(row.league) : ''}</h3><div class="kv"><span>À domicile</span><b>${row.home.win}V ${row.home.draw}N ${row.home.lose}D · ${row.home.goals.for}-${row.home.goals.against}</b></div><div class="kv"><span>À l'extérieur</span><b>${row.away.win}V ${row.away.draw}N ${row.away.lose}D · ${row.away.goals.for}-${row.away.goals.against}</b></div></div>`;
   } else if (k === 'h2h') {
     if (!d.h2h || !d.h2h.length) h += '<div class="card"><p class="muted">Aucune confrontation récente trouvée.</p></div>';
     else {
@@ -520,6 +522,55 @@ function tabStats() {
     }
   }
   return h;
+}
+
+// ---------- Match passé (détail lu directement chez ESPN) ----------
+async function renderPast(id, slugs) {
+  setHeader('Match', true);
+  view.innerHTML = '<div class="skeleton" style="height:150px"></div>' + '<div class="skeleton"></div>'.repeat(3);
+  let j = null;
+  for (const sl of [...new Set([...slugs, 'all'])]) {
+    try { const r = await fetch(`${ESPN}/${sl}/summary?event=${id}`); if (r.ok) { const x = await r.json(); if (x.header) { j = x; break; } } } catch { /* essai suivant */ }
+  }
+  if (!j) { view.innerHTML = '<div class="card"><p>Détail de ce match indisponible chez ESPN.</p></div>'; return; }
+  const comp = j.header.competitions[0];
+  const side = (k) => comp.competitors.find(c => c.homeAway === k);
+  const H = side('home'), A = side('away');
+  const tl = (c) => (c.team.logos && c.team.logos[0] && c.team.logos[0].href) || c.team.logo || '';
+  const nm = (c) => c.team.shortDisplayName || c.team.displayName;
+  setHeader((j.header.league && j.header.league.name) || 'Match', true);
+  const venue = j.gameInfo && j.gameInfo.venue;
+  let h = `<div class="hero"><div class="ht">${logo(tl(H), 'lg-l')}<div class="tn">${esc(nm(H))}</div><div class="where">🏟️ Domicile</div></div>
+    <div class="hmid"><div class="score">${esc(H.score ?? '')}<span>–</span>${esc(A.score ?? '')}</div><div class="muted">${esc(fmtDay(comp.date))}</div></div>
+    <div class="ht">${logo(tl(A), 'lg-l')}<div class="tn">${esc(nm(A))}</div><div class="where">✈️ Extérieur</div></div></div>`;
+  if (venue) h += `<p class="foot">🏟️ ${esc([venue.fullName, venue.address && venue.address.city].filter(Boolean).join(', '))}${j.gameInfo.attendance ? ' · ' + j.gameInfo.attendance.toLocaleString('fr-FR') + ' spectateurs' : ''}</p>`;
+  // Résumé
+  const art = j.article || (j.news && j.news.articles && j.news.articles[0]);
+  if (art && (art.headline || art.description)) h += `<div class="card"><h3>Résumé</h3><p style="margin:0 0 6px"><b>${esc(art.headline || '')}</b></p>${art.description ? `<p class="muted" style="margin:0">${esc(art.description)}</p>` : ''}<p class="muted small" style="margin:8px 0 0">Source : ESPN (en anglais)</p></div>`;
+  // Buts et cartons
+  const evs = (j.keyEvents || []).filter(e => e.scoringPlay || /card|penalty/i.test((e.type && e.type.text) || ''));
+  if (evs.length) h += `<div class="card"><h3>Buts et cartons</h3>${evs.map(e => {
+    const t = (e.type && e.type.text) || '', home = e.team && String(e.team.id) === String(H.team.id);
+    const ic = e.scoringPlay ? '⚽' : /red/i.test(t) ? '🟥' : /yellow/i.test(t) ? '🟨' : '•';
+    const who = (e.participants && e.participants[0] && e.participants[0].athlete && e.participants[0].athlete.displayName) || '';
+    const extra = /own goal/i.test(t) ? ' (csc)' : /penalty/i.test(t) && e.scoringPlay ? ' (pén.)' : '';
+    return `<div class="tl ${home ? 'h' : 'a'}"><span class="tl-min">${esc((e.clock && e.clock.displayValue) || '')}</span><span>${ic} ${esc(who)}${extra}</span></div>`; }).join('')}</div>`;
+  // Statistiques
+  const bt = (j.boxscore && j.boxscore.teams) || [];
+  const st = (c) => { const t = bt.find(x => String(x.team.id) === String(c.team.id)); return Object.fromEntries(((t && t.statistics) || []).map(x => [x.name, x.displayValue])); };
+  const sh = st(H), sa = st(A);
+  const rows = [['possessionPct', 'Possession', '%'], ['totalShots', 'Tirs'], ['shotsOnTarget', 'Tirs cadrés'], ['wonCorners', 'Corners'], ['foulsCommitted', 'Fautes'], ['yellowCards', 'Cartons jaunes'], ['redCards', 'Cartons rouges']]
+    .filter(([k]) => sh[k] != null && sa[k] != null);
+  if (rows.length) h += `<div class="card"><h3>Statistiques</h3>${rows.map(([k, l, u]) => { const a = parseFloat(sh[k]) || 0, b = parseFloat(sa[k]) || 0, tot = a + b || 1;
+    return `<div class="statrow"><div class="sv">${esc(sh[k])}${u || ''}</div><div class="grow"><div class="sl">${l}</div><div class="sbar"><i style="width:${a / tot * 100}%"></i><i style="width:${b / tot * 100}%"></i></div></div><div class="sv">${esc(sa[k])}${u || ''}</div></div>`; }).join('')}</div>`;
+  // Compos
+  const ros = (j.rosters || []).filter(r => r.roster && r.roster.some(p => p.starter));
+  if (ros.length) {
+    const mp = (p) => ({ name: p.athlete.displayName, short: p.athlete.shortName || p.athlete.displayName, number: p.jersey, pos: p.position && p.position.abbreviation, place: p.formationPlace ? +p.formationPlace : null });
+    h += ros.map(r => `<div class="card"><div class="row between"><h3>${esc(r.team.shortDisplayName || r.team.displayName)}</h3><span class="badge">${esc(r.formation || '')}</span></div>
+      ${pitchHTML({ formation: r.formation, color: r.team.color, startXI: r.roster.filter(p => p.starter).map(mp) })}</div>`).join('');
+  }
+  view.innerHTML = h;
 }
 
 // ---------- Ajout d'un pari ----------

@@ -341,3 +341,17 @@ header h1, .day, .league, .card h3, .ftitle, .lu-head, .pk-title, .utabs button,
 .teamtoggle small { color: var(--muted); font-weight: 500; }
 .homeico { font-size: 13px; margin-left: 4px; vertical-align: 1px; }
 .venue { padding: 4px 0 12px; margin-bottom: 6px; border-bottom: 1px solid var(--line); font-size: 15.5px; }
+/* Historique cliquable + match passé */
+a.gamerow { color: inherit; }
+a.gamerow:active { background: var(--card); }
+.chev { color: var(--muted); font-size: 22px; margin-left: -4px; }
+.tl { display: flex; gap: 12px; padding: 8px 0; border-top: 1px solid var(--line); font-size: 15.5px; }
+.tl:first-of-type { border-top: 0; }
+.tl.a { flex-direction: row-reverse; text-align: right; }
+.tl-min { color: var(--muted); min-width: 44px; font-family: 'Barlow Condensed', sans-serif; font-weight: 700; }
+.statrow { display: flex; align-items: center; gap: 12px; padding: 8px 0; }
+.statrow .sv { width: 48px; text-align: center; font-family: 'Barlow Condensed', sans-serif; font-weight: 800; font-size: 18px; }
+.statrow .sl { text-align: center; font-size: 14px; color: var(--muted); margin-bottom: 4px; }
+.sbar { display: flex; gap: 4px; height: 7px; }
+.sbar i { display: block; border-radius: 6px; background: var(--accent); }
+.sbar i + i { background: #8b93a7; }

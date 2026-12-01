@@ -131,7 +131,7 @@ function formStats(teamId, fixtures, n) {
   const list = fixtures.slice(0, n).map(f => {
     const home = f.home.id === teamId;
     const gf = home ? f.goals.home : f.goals.away, ga = home ? f.goals.away : f.goals.home;
-    return { id: f.id, date: f.date, home, opp: home ? f.away : f.home, gf, ga, res: gf > ga ? 'V' : gf === ga ? 'N' : 'D', league: f.leagueName };
+    return { id: f.id, date: f.date, home, opp: home ? f.away : f.home, gf, ga, res: gf > ga ? 'V' : gf === ga ? 'N' : 'D', league: f.leagueName, slug: f.slug || null };
   });
   const s = { n: list.length, V: 0, N: 0, D: 0, gf: 0, ga: 0, cleanSheets: 0, btts: 0, over25: 0, list };
   for (const m of list) { s[m.res]++; s.gf += m.gf; s.ga += m.ga; if (m.ga === 0) s.cleanSheets++; if (m.gf > 0 && m.ga > 0) s.btts++; if (m.gf + m.ga > 2.5) s.over25++; }
@@ -353,6 +353,14 @@ async function run() {
       const ph = pastOf(f.home.id), pa = pastOf(f.away.id);
       const form = { home5: formStats(f.home.id, ph, 5), home10: formStats(f.home.id, ph, 10), away5: formStats(f.away.id, pa, 5), away10: formStats(f.away.id, pa, 10) };
       const rows = { home: table && table.find(r => r.team.id === f.home.id), away: table && table.find(r => r.team.id === f.away.id) };
+      // Coupes et Europe : le bilan « cette saison » vient du championnat de l'équipe (plus parlant que 1 ou 2 matchs de coupe)
+      if (lg.cup || ['ucl', 'uel', 'uecl'].includes(lg.key)) {
+        for (const k of ['home', 'away']) {
+          const lk = teamLeague[f[k].id];
+          const r = lk && leagueTables[lk] && leagueTables[lk].find(x => x.team.id === f[k].id);
+          rows[k + 'Season'] = r ? { home: r.home, away: r.away, all: r.all, league: ALL[lk].name } : null;
+        }
+      }
       const h2h = finished.filter(m => (m.home.id === f.home.id && m.away.id === f.away.id) || (m.home.id === f.away.id && m.away.id === f.home.id)).slice(0, 10);
 
       // Modèle
