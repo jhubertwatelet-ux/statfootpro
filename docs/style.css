@@ -252,3 +252,7 @@ main { padding: 6px 16px 32px; }
 .gres.V { color: var(--win); } .gres.N { color: #a3b0c6; } .gres.D { color: var(--bad); }
 table.stand { font-size: 14.5px; }
 table.stand td, table.stand th { padding: 11px 5px; }
+.evs { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: -6px 0 10px; font-size: 13.5px; }
+.evs .home { text-align: left; } .evs .away { text-align: right; }
+.evs div div { padding: 2px 0; }
+.ago { text-align: center; color: var(--muted); font-size: 12.5px; margin: 0 0 12px; }

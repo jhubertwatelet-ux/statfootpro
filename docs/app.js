@@ -95,6 +95,12 @@ async function liveMatch() {
     let changed = false;
     const comp = j.header && j.header.competitions && j.header.competitions[0];
     if (comp && applyLive(f, comp)) changed = true;
+    const evs = (j.keyEvents || []).filter(e => e.scoringPlay || /red card|goal|penalty/i.test((e.type && e.type.text) || '')).map(e => ({
+      min: e.clock && e.clock.displayValue || '', team: e.team && String(e.team.id),
+      who: (e.participants && e.participants[0] && e.participants[0].athlete && e.participants[0].athlete.displayName) || '',
+      red: /red card/i.test((e.type && e.type.text) || ''), og: /own goal/i.test((e.type && e.type.text) || ''), pen: /penalty/i.test((e.type && e.type.text) || '') }))
+      .filter(e => e.red || !/miss|saved/i.test(e.who));
+    if (JSON.stringify(evs) !== JSON.stringify(f.events || [])) { f.events = evs; changed = true; }
     const ros = (j.rosters || []).filter(t => Array.isArray(t.roster) && t.roster.some(p => p.starter));
     if (ros.length === 2 && !(d.lineups && d.lineups.available)) {
       d.lineups = { available: true, live: true, checkedAt: Date.now(), teams: ros.map(t => ({ teamId: String(t.team.id), name: t.team.shortDisplayName || t.team.displayName, formation: t.formation,
@@ -150,6 +156,8 @@ async function route(force) {
   } catch (e) { view.innerHTML = `<div class="notice bad">${esc(e.message)}</div>`; }
   $('#refresh').classList.remove('spin');
 }
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { if (location.hash.startsWith('#/match')) liveMatch(); else liveHome(); } });
+const agoText = (t) => { const s = Math.round((Date.now() - t) / 1000); return s < 5 ? 'à l\'instant' : s < 60 ? `il y a ${s} s` : `il y a ${Math.round(s / 60)} min`; };
 window.addEventListener('hashchange', () => { window.scrollTo(0, 0); route(); });
 
 // ---------- Accueil ----------
@@ -162,7 +170,10 @@ async function renderHome(force) {
     homeData = await getData('matches.json', force);
   }
   drawHome();
-  liveHome(); timers.push(setInterval(() => { if (!document.hidden) liveHome(); }, 45e3));
+  liveHome();
+  let tick = 0; // toutes les 15 s s'il y a un match en cours, sinon toutes les 60 s
+  timers.push(setInterval(() => { tick++; const anyLive = homeData && homeData.matches.some(m => LIVE.includes(m.status));
+    if (!document.hidden && (anyLive || tick % 4 === 0)) liveHome(); }, 15e3));
 }
 
 function drawHome() {
@@ -236,7 +247,11 @@ async function renderMatch(id) {
   $('#refresh').classList.add('spin');
   matchData = await getData(`match/${id}.json`, true);
   drawMatch();
-  liveMatch(); timersMatch.push(setInterval(() => { if (!document.hidden) liveMatch(); }, 45e3));
+  liveMatch();
+  let tick = 0; // toutes les 10 s pendant le match, sinon toutes les 60 s
+  timersMatch.push(setInterval(() => { tick++; const isLive = matchData && LIVE.includes(matchData.fixture.status);
+    if (!document.hidden && (isLive || tick % 6 === 0)) liveMatch(); }, 10e3));
+  timersMatch.push(setInterval(() => { const el = $('#ago'); if (el && matchData && matchData.fixture.liveAt) el.textContent = agoText(matchData.fixture.liveAt); }, 1000));
 }
 let timersMatch = [];
 
@@ -254,6 +269,8 @@ function drawMatch() {
       <div class="hmid">${live || done ? `<div class="score">${f.goals.home ?? ''}<span>–</span>${f.goals.away ?? ''}</div><div class="${live ? 'live' : 'muted'}">${live ? '● ' + esc(f.status === 'HT' ? 'Mi-temps' : f.clock || 'En cours') : 'Terminé'}</div>` : `<div class="score">${fmtTime(f.date)}</div><div class="muted">${esc(fmtDay(f.date))}</div>`}</div>
       ${team(f.away)}
     </div>
+    ${(f.events || []).length ? `<div class="evs">${['home', 'away'].map(k => `<div class="${k}">${f.events.filter(e => e.team === String(f[k].id)).map(e => `<div>${e.red ? '🟥' : '⚽'} ${esc(e.who)}${e.pen ? ' (pén.)' : ''}${e.og ? ' (csc)' : ''} <span class="muted">${esc(e.min)}</span></div>`).join('')}</div>`).join('')}</div>` : ''}
+    ${live ? `<div class="ago">Score vérifié <span id="ago">${f.liveAt ? agoText(f.liveAt) : '…'}</span> · source ESPN</div>` : ''}
     <div class="utabs">${TABS.map(([k, l]) => `<button class="${state.matchTab === k ? 'on' : ''}" data-tab="${k}">${l}${k === 'compos' && d.lineups && d.lineups.available ? ' <i class="dot"></i>' : ''}</button>`).join('')}</div>
     <div id="tabc"></div>`;
   view.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { state.matchTab = b.dataset.tab; view.querySelectorAll('[data-tab]').forEach(x => x.classList.toggle('on', x === b)); drawTab(); });
