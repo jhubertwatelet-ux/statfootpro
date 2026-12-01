@@ -193,7 +193,8 @@ function drawHome(animate) {
   const days = [...new Set(d.matches.map(m => dayKey(m.date)))].filter(k => k >= today).sort().slice(0, 7);
   const q = state.q.trim().toLowerCase();
   const list = d.matches.filter(m => {
-    if (state.winamaxOnly && anyWx && !m.hasWinamax && !LIVE.includes(m.status)) return false;
+    // On ne cache que les matchs dont les cotes ont été relevées et qui ne sont pas chez Winamax
+    if (state.winamaxOnly && anyWx && m.oddsChecked && !m.hasWinamax && !LIVE.includes(m.status)) return false;
     if (state.league !== 'all' && m.leagueKey !== state.league) return false;
     if (q && !(m.home.name + ' ' + m.away.name).toLowerCase().includes(q)) return false;
     if (state.day === 'fav') return isFav(m) && dayKey(m.date) >= today;
@@ -205,7 +206,7 @@ function drawHome(animate) {
   const chip = (attr, k, l, on, cls = '') => `<button class="chip ${cls} ${on ? 'on' : ''}" data-${attr}="${esc(k)}">${esc(l)}</button>`;
   const emo = Object.fromEntries(d.leagues.map(l => [l.key, l.emoji || '⚽']));
   const upcoming = d.matches.filter(m => dayKey(m.date) >= today || LIVE.includes(m.status));
-  const count = (k) => upcoming.filter(m => m.leagueKey === k && (!state.winamaxOnly || !anyWx || m.hasWinamax)).length;
+  const count = (k) => upcoming.filter(m => m.leagueKey === k && (!state.winamaxOnly || !anyWx || !m.oddsChecked || m.hasWinamax)).length;
   const nPicks = upcoming.filter(m => m.pick).length;
 
   let h = '';

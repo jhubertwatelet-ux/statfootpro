@@ -293,7 +293,9 @@ async function run() {
     }
     if (!ok) errors.push(`${lg.name} – calendrier : ESPN indisponible`);
     // On garde les matchs connus des jours non rechargés
-    for (const m of prevList.matches) if (m.leagueKey === lg.key && !fixtures.has(m.id) && m.ts > now - 3 * 864e5) fixtures.set(m.id, m);
+    const sig = (m) => `${m.home.name}|${m.away.name}|${m.ts}`;
+    const known = new Set([...fixtures.values()].map(sig));
+    for (const m of prevList.matches) if (m.leagueKey === lg.key && !fixtures.has(m.id) && !known.has(sig(m)) && /^\d{6,}$/.test(m.id) && String(m.id).length > 6 && m.ts > now - 3 * 864e5) fixtures.set(m.id, m);
     leagueData.push({ lg, fixtures: [...fixtures.values()] });
   }
 
@@ -572,7 +574,7 @@ async function run() {
       const h2hM = markets.find(x => x.market === 'h2h');
       outMatches.push({
         id: f.id, date: f.date, ts: f.ts, status: f.status, leagueKey: lg.key, leagueName: lg.name, slug: lg.slug, home: f.home, away: f.away, goals: f.goals,
-        hasWinamax: !!(ev && ev.bookmakers.some(b => b.key === 'winamax_fr')), odds: ev ? odds.h2hSummary(ev) : null,
+        hasWinamax: !!(ev && ev.bookmakers.some(b => b.key === 'winamax_fr')), oddsChecked: !!oddsAt, odds: ev ? odds.h2hSummary(ev) : null,
         value: !!(pred && pred.reliability !== 'faible' && h2hM && h2hM.outcomes.some(o => o.edge != null && o.edge >= 0.05)), pick, alerts: alerts.length, lineups: !!lineups.available,
       });
     }
@@ -597,6 +599,7 @@ async function run() {
   for (const f of ['_state.json']) if (fs.existsSync(path.join(OUT, f))) fs.unlinkSync(path.join(OUT, f)); // ancien format
 
   if (full) state.lastFull = now;
+  { const seen = new Set(); for (let i = outMatches.length - 1; i >= 0; i--) { const k = `${outMatches[i].home.name}|${outMatches[i].away.name}|${outMatches[i].ts}`; if (seen.has(k)) outMatches.splice(i, 1); else seen.add(k); } }
   outMatches.sort((a, b) => a.ts - b.ts);
   // Vérifie qu'ESPN autorise les requêtes directes depuis le navigateur (CORS)
   let cors = null;
