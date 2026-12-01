@@ -272,3 +272,41 @@ table.stand td, table.stand th { padding: 11px 5px; }
 .pk-sel small { color: var(--muted); font-weight: 500; font-size: 14px; }
 .pk-odd { font-size: 34px; font-weight: 850; color: var(--gold); margin: 6px 0 8px; }
 .pk-odd small { font-size: 13px; color: var(--muted); font-weight: 500; }
+
+/* ===== Polices ===== */
+html, body { font-family: 'Barlow', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; font-size: 16.5px; }
+header h1, .day, .league, .card h3, .ftitle, .lu-head, .pk-title, .utabs button, .chip, .teamtoggle button, nav#tabs a,
+.hmid .score, .sc, .ob b, .pv, .po, .ov, .big, .countdown, .fcount b, .fstats b, .pk-odd, .pickbar .pp-odd, .mhead, .gres, .formation, .tname, .ht .tn {
+  font-family: 'Barlow Condensed', 'Barlow', -apple-system, sans-serif; }
+.tname, .ht .tn { font-size: 19px; letter-spacing: .01em; }
+.day { font-size: 28px; letter-spacing: .01em; }
+.league, .card h3 { letter-spacing: .08em; }
+.hmid .score { font-size: 50px; }
+.ob b { font-size: 21px; }
+.utabs button { font-size: 18px; letter-spacing: .02em; }
+.chip { font-size: 15.5px; }
+.lgrid .chip { font-size: 16px; }
+
+/* ===== Contours « bonne cote » : rouge clair ===== */
+.pc.good, .ov.good { border-color: #ff7a80; box-shadow: 0 0 0 3px rgba(255,122,128,.12); }
+
+/* ===== Animations (discrètes) ===== */
+@keyframes rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+@keyframes fadein { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+@keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: .45; } }
+@keyframes flash { 0% { color: var(--gold); transform: scale(1.12); } 100% { color: inherit; transform: none; } }
+@keyframes glow { 0%, 100% { box-shadow: 0 0 0 0 rgba(245,179,1,0); } 50% { box-shadow: 0 0 14px 0 rgba(245,179,1,.25); } }
+.rise { animation: rise .38s cubic-bezier(.2,.7,.2,1) both; }
+#tabc.fx > * { animation: fadein .28s ease both; }
+#view > .hero, #view > .card { animation: fadein .3s ease both; }
+.live { animation: pulse 1.6s ease-in-out infinite; }
+.flash .sc, .score.flash { animation: flash 1.2s ease 3; display: inline-block; }
+.pickbar { animation: glow 3s ease-in-out infinite; }
+.mcard, .ob, .chip, .btn, .teamtoggle button, .utabs button, .oc > summary { transition: transform .15s ease, background-color .2s ease, color .2s ease, border-color .2s ease; }
+.mcard:active { transform: scale(.985); }
+.ob:active, .chip:active, .btn:active, .teamtoggle button:active { transform: scale(.96); }
+.pp { animation: rise .4s ease both; }
+.prow:nth-child(5) .pp { animation-delay: .05s; } .prow:nth-child(6) .pp { animation-delay: .1s; } .prow:nth-child(7) .pp { animation-delay: .15s; } .prow:nth-child(8) .pp { animation-delay: .2s; }
+.fbar i { animation: grow .7s cubic-bezier(.2,.7,.2,1) both; transform-origin: left; }
+@keyframes grow { from { transform: scaleX(0); } to { transform: none; } }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }

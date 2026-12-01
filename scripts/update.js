@@ -318,7 +318,7 @@ async function run() {
 
       // Modèle
       let pred = null, matrix = null;
-      if (table) {
+      if (table && !lg.cup) {
         const lam = model.computeLambdas({ table, homeId: f.home.id, awayId: f.away.id,
           homeForm: { n: form.home10.n, gf: form.home10.gf, ga: form.home10.ga }, awayForm: { n: form.away10.n, gf: form.away10.gf, ga: form.away10.ga } });
         if (lam.error) errs.model = lam.error;
@@ -454,7 +454,7 @@ async function run() {
       outMatches.push({
         id: f.id, date: f.date, ts: f.ts, status: f.status, leagueKey: lg.key, leagueName: lg.name, slug: lg.slug, home: f.home, away: f.away, goals: f.goals,
         hasWinamax: !!(ev && ev.bookmakers.some(b => b.key === 'winamax_fr')), odds: ev ? odds.h2hSummary(ev) : null,
-        value: !!(h2hM && h2hM.outcomes.some(o => o.edge != null && o.edge >= 0.05)), pick, alerts: alerts.length, lineups: !!lineups.available,
+        value: !!(pred && pred.reliability !== 'faible' && h2hM && h2hM.outcomes.some(o => o.edge != null && o.edge >= 0.05)), pick, alerts: alerts.length, lineups: !!lineups.available,
       });
     }
 

@@ -66,7 +66,11 @@ function applyLive(m, comp) {
   const st = espnStatus(comp.status); if (!st) return false;
   const h = comp.competitors.find(c => c.homeAway === 'home'), a = comp.competitors.find(c => c.homeAway === 'away');
   m.status = st; m.clock = comp.status && comp.status.displayClock || null;
-  if (st !== 'NS' && h && a) m.goals = { home: scoreNum(h.score), away: scoreNum(a.score) };
+  if (st !== 'NS' && h && a) {
+    const g = { home: scoreNum(h.score), away: scoreNum(a.score) };
+    if (m.goals && m.goals.home != null && (g.home !== m.goals.home || g.away !== m.goals.away)) m.flashUntil = Date.now() + 6000;
+    m.goals = g;
+  }
   m.liveAt = Date.now();
   return true;
 }
@@ -169,14 +173,14 @@ async function renderHome(force) {
     $('#refresh').classList.add('spin');
     homeData = await getData('matches.json', force);
   }
-  drawHome();
+  drawHome(true);
   liveHome();
   let tick = 0; // toutes les 15 s s'il y a un match en cours, sinon toutes les 60 s
   timers.push(setInterval(() => { tick++; const anyLive = homeData && homeData.matches.some(m => LIVE.includes(m.status));
     if (!document.hidden && (anyLive || tick % 4 === 0)) liveHome(); }, 15e3));
 }
 
-function drawHome() {
+function drawHome(animate) {
   const d = homeData;
   const today = dayKey(Date.now()), tomorrow = dayKey(Date.now() + 864e5);
   const anyWx = d.matches.some(m => m.hasWinamax);
@@ -208,12 +212,12 @@ function drawHome() {
   </div>`;
   if (!list.length) h += `<div class="empty">Aucun match pour ce filtre.</div>`;
 
-  let lastDay = '', lastLeague = '';
+  let lastDay = '', lastLeague = '', nRow = 0;
   for (const m of list) {
     const dk = dayKey(m.date);
     if (dk !== lastDay) { h += `<div class="day">${esc(dk === today ? "Aujourd'hui" : dk === tomorrow ? 'Demain' : fmtDay(m.date))}</div>`; lastDay = dk; lastLeague = ''; }
     if (m.leagueKey !== lastLeague) { h += `<div class="league">${emo[m.leagueKey] || '⚽'} ${esc(m.leagueName)}</div>`; lastLeague = m.leagueKey; }
-    h += matchRow(m, isFav(m));
+    h += matchRow(m, isFav(m), animate ? Math.min(nRow++, 12) : -1);
   }
   h += `<label class="toggle-line"><input type="checkbox" id="wx" ${state.winamaxOnly ? 'checked' : ''}> Seulement les matchs cotés sur Winamax</label>`;
   if (d.updatedAt) h += `<p class="foot">Mis à jour ${fmtDT(d.updatedAt)}</p>`;
@@ -225,7 +229,7 @@ function drawHome() {
   $('#wx').onchange = (e) => { state.winamaxOnly = e.target.checked; saveUi(); drawHome(); };
 }
 
-function matchRow(m, fav) {
+function matchRow(m, fav, idx = -1) {
   const live = LIVE.includes(m.status), done = DONE.includes(m.status);
   const time = live ? `<span class="live">● ${esc(m.status === 'HT' ? 'Mi-temps' : m.clock || 'En cours')}</span>` : done ? 'Terminé' : m.status === 'PST' ? 'Reporté' : fmtTime(m.date);
   const o = m.odds;
@@ -236,7 +240,8 @@ function matchRow(m, fav) {
   if (m.lineups) tags.push('<span class="tag ok">Compos officielles</span>');
   if (fav) tags.push('<span class="tag fav">★</span>');
   const btn = (x, l) => `<span class="ob"><small>${l}</small><b>${x && x.winamax ? odd(x.winamax) : '–'}</b></span>`;
-  return `<a class="mcard" href="#/match/${m.id}">
+  const flash = m.flashUntil && Date.now() < m.flashUntil ? 'flash' : '';
+  return `<a class="mcard ${idx >= 0 ? 'rise' : ''} ${flash}" ${idx >= 0 ? `style="animation-delay:${idx * 35}ms"` : ''} href="#/match/${m.id}">
     <div class="mhead"><span class="${live ? '' : 'muted'}">${time}</span>${tags.length ? `<span class="tags">${tags.join('')}</span>` : ''}</div>
     <div class="mline">${logo(m.home.logo, 'lg-m')}<span class="tname">${esc(m.home.name)}</span>${sc('home')}</div>
     <div class="mline">${logo(m.away.logo, 'lg-m')}<span class="tname">${esc(m.away.name)}</span>${sc('away')}</div>
@@ -272,14 +277,14 @@ function drawMatch() {
   const team = (t) => `<div class="ht">${logo(t.logo, 'lg-l')}<div class="tn">${esc(t.name)}</div><button class="star ${favT(t) ? 'on' : ''}" data-team="${esc(t.id)}" data-name="${esc(t.name)}" aria-label="Équipe favorite">★</button></div>`;
   view.innerHTML = `<div class="hero">
       ${team(f.home)}
-      <div class="hmid">${live || done ? `<div class="score">${f.goals.home ?? ''}<span>–</span>${f.goals.away ?? ''}</div><div class="${live ? 'live' : 'muted'}">${live ? '● ' + esc(f.status === 'HT' ? 'Mi-temps' : f.clock || 'En cours') : 'Terminé'}</div>` : `<div class="score">${fmtTime(f.date)}</div><div class="muted">${esc(fmtDay(f.date))}</div>`}</div>
+      <div class="hmid">${live || done ? `<div class="score ${f.flashUntil && Date.now() < f.flashUntil ? 'flash' : ''}">${f.goals.home ?? ''}<span>–</span>${f.goals.away ?? ''}</div><div class="${live ? 'live' : 'muted'}">${live ? '● ' + esc(f.status === 'HT' ? 'Mi-temps' : f.clock || 'En cours') : 'Terminé'}</div>` : `<div class="score">${fmtTime(f.date)}</div><div class="muted">${esc(fmtDay(f.date))}</div>`}</div>
       ${team(f.away)}
     </div>
     ${(f.events || []).length ? `<div class="evs">${['home', 'away'].map(k => `<div class="${k}">${f.events.filter(e => e.team === String(f[k].id)).map(e => `<div>${e.red ? '🟥' : '⚽'} ${esc(e.who)}${e.pen ? ' (pén.)' : ''}${e.og ? ' (csc)' : ''} <span class="muted">${esc(e.min)}</span></div>`).join('')}</div>`).join('')}</div>` : ''}
     ${live ? `<div class="ago">Score vérifié <span id="ago">${f.liveAt ? agoText(f.liveAt) : '…'}</span> · source ESPN</div>` : ''}
     <div class="utabs">${TABS.map(([k, l]) => `<button class="${state.matchTab === k ? 'on' : ''}" data-tab="${k}">${l}${k === 'compos' && d.lineups && d.lineups.available ? ' <i class="dot"></i>' : ''}</button>`).join('')}</div>
     <div id="tabc"></div>`;
-  view.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { state.matchTab = b.dataset.tab; view.querySelectorAll('[data-tab]').forEach(x => x.classList.toggle('on', x === b)); drawTab(); });
+  view.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { state.matchTab = b.dataset.tab; view.querySelectorAll('[data-tab]').forEach(x => x.classList.toggle('on', x === b)); drawTab(); const c = $('#tabc'); c.classList.remove('fx'); void c.offsetWidth; c.classList.add('fx'); });
   view.querySelectorAll('[data-team]').forEach(b => b.onclick = () => {
     const id = b.dataset.team, on = prefs.favTeams.includes(id);
     const names = { ...(prefs.favTeamNames || {}) }; if (on) delete names[id]; else names[id] = b.dataset.name;
@@ -335,14 +340,14 @@ function tabEssentiel() {
     const col = (s, l, prob) => {
       const o = out(s), wx = o && o.books.find(b => b.key === 'winamax_fr');
       const e = o && o.edge;
-      return `<div class="pc ${e != null && e >= 0.05 ? 'good' : ''}"><div class="pl">${l}</div><div class="pv">${pct(prob)}</div>
+      return `<div class="pc ${e != null && e >= 0.05 && p.reliability !== 'faible' ? 'good' : ''}"><div class="pl">${l}</div><div class="pv">${pct(prob)}</div>
         <div class="pm">${o && o.marketAvg != null ? 'marché ' + pct(o.marketAvg) : '&nbsp;'}</div>
         <div class="po">${wx ? odd(wx.price) : '–'}</div></div>`;
     };
     h += `<div class="card">
       <div class="row between"><h3>Mon modèle</h3><span class="badge ${p.reliability}">fiabilité ${p.reliability}</span></div>
       <div class="p3">${col('home', esc(f.home.name), p.home)}${col('draw', 'Nul', p.draw)}${col('away', esc(f.away.name), p.away)}</div>
-      <div class="muted small center" style="margin-top:8px">Cote Winamax en bas · encadré doré = le modèle voit ≥ 5 pts de plus que le marché</div>
+      <div class="muted small center" style="margin-top:8px">Cote Winamax en bas · encadré rouge = le modèle voit ≥ 5 pts de plus que le marché (jamais affiché si la fiabilité est faible)</div>
     </div>`;
   } else h += `<div class="card"><h3>Mon modèle</h3><p class="muted">Indisponible${d.errors && d.errors.model ? ' : ' + esc(d.errors.model) : ''}.</p></div>`;
   if (d.analysis && d.analysis.length) h += `<div class="card"><h3>En bref</h3><ul class="analysis">${d.analysis.map(l => `<li class="${l.type}">${esc(l.text)}</li>`).join('')}</ul></div>`;
@@ -367,7 +372,7 @@ function tabParis() {
       h += `<details class="oc"><summary>
           <span class="ol">${esc(o.label)}</span>
           <span class="om">${o.model != null ? `<b>${pct(o.model)}</b> <small class="muted">vs ${pct(o.marketAvg)}</small>` : `<small class="muted">marché ${pct(o.marketAvg)}</small>`}</span>
-          <span class="ov ${e != null && e >= 0.05 ? 'good' : ''}">${wx ? odd(wx.price) : odd(o.best && o.best.price)}</span>
+          <span class="ov ${e != null && e >= 0.05 && d.prediction && d.prediction.reliability !== 'faible' ? 'good' : ''}">${wx ? odd(wx.price) : odd(o.best && o.best.price)}</span>
         </summary>
         <div class="od">
           <div class="kv"><span>Mon modèle</span><b>${o.model == null ? 'indisponible' : pct(o.model, 1)}</b></div>
