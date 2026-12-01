@@ -337,11 +337,11 @@ function tabEssentiel() {
     <p class="muted small">Sélection automatique : probabilité du modèle ≥ 50 %, au moins 4 pts au-dessus du marché, cote entre 1,40 et 2,60, fiabilité moyenne ou forte, peu d'absences. Ce n'est jamais une garantie.</p></div>`;
   if (p && p.prono) {
     const t = pronoText({ model: p, prono: p.prono }, f.home.name, f.away.name);
-    h += `<div class="card prono-main"><h3>🔮 Prono du modèle</h3><div class="pm-who">${esc(t.who)}</div>
+    h += `<div class="card prono-main"><h3>🔮 ${p.source === 'market' ? 'Prono basé sur les cotes' : 'Prono du modèle'}</h3><div class="pm-who">${esc(t.who)}</div>
       <div class="pm-score">${esc(t.score)}</div><div class="muted small">${pct(p.prono.prob)} de chances pour ce résultat (tous scores confondus) · ${p.prono.score} = score le plus probable si ce résultat se produit</div></div>`;
   }
   h += alertsBlock(true);
-  if (p) {
+  if (p && p.source !== 'market') {
     const col = (s, l, prob) => {
       const o = out(s), wx = o && o.books.find(b => b.key === 'winamax_fr');
       const e = o && o.edge;
@@ -359,7 +359,7 @@ function tabEssentiel() {
     const col = (side, l) => { const o = out(side), wx = o && o.books.find(b => b.key === 'winamax_fr');
       return `<div class="pc"><div class="pl">${l}</div><div class="pv">${o && o.marketAvg != null ? pct(o.marketAvg) : '–'}</div><div class="pm">selon le marché</div><div class="po">${wx ? odd(wx.price) : '–'}</div></div>`; };
     h += `<div class="card"><h3>Cotes Winamax</h3>${h2h ? `<div class="p3">${col('home', esc(f.home.name))}${col('draw', 'Nul')}${col('away', esc(f.away.name))}</div>` : '<p class="muted">Cotes pas encore relevées.</p>'}
-      <p class="muted small" style="margin-top:10px">Mon modèle : indisponible${d.errors && d.errors.model ? ' (' + esc(d.errors.model.toLowerCase()) + ')' : ''}.</p></div>`;
+      <p class="muted small" style="margin-top:10px">Mon modèle : indisponible${d.errors && d.errors.model ? ' (' + esc(d.errors.model.toLowerCase()) + ')' : ''}.${p && p.source === 'market' ? ' Le prono, le score et les stats ci-dessous sont donc tirés des cotes des bookmakers.' : ''}</p></div>`;
   }
   if (d.analysis && d.analysis.length) h += `<div class="card"><h3>En bref</h3><ul class="analysis">${d.analysis.map(l => `<li class="${l.type}">${esc(l.text)}</li>`).join('')}</ul></div>`;
   if (p) h += `<div class="card"><div class="kv"><span>Buts attendus</span><b>${p.xgHome.toFixed(1).replace('.', ',')} – ${p.xgAway.toFixed(1).replace('.', ',')}</b></div>
@@ -658,10 +658,11 @@ async function renderHistory() {
   for (const p of preds) counts[cat(p)]++;
   // Bilan par type de prono
   const tally = {};
-  for (const p of preds) if (p.result && !p.result.void) for (const x of selections(p)) {
+  for (const p of preds) if (p.result && !p.result.void && p.source !== 'market') for (const x of selections(p)) {
     tally[x.type] = tally[x.type] || { ok: 0, n: 0 }; tally[x.type].n++; if (x.win(p.result)) tally[x.type].ok++;
   }
   let h = `<div class="card"><h3>Bilan du modèle</h3>
+    <p class="muted small" style="margin:0 0 8px">Hors pronos « basés sur les cotes ».</p>
     ${Object.keys(tally).length ? Object.entries(tally).map(([k, v]) => `<div class="kv"><span>${esc(k)}</span><b>${pct(v.ok / v.n)} <small class="muted">(${v.ok}/${v.n})</small></b></div>`).join('') : '<p class="muted">Pas encore de match terminé.</p>'}
   </div>
   <div class="teamtoggle">${[['next', '📅 À venir'], ['live', '🔴 En cours'], ['done', '🏁 Terminés']].map(([k, l]) => `<button class="${mode === k ? 'on' : ''}" data-hm="${k}">${l} <small>(${counts[k]})</small></button>`).join('')}</div>`;
@@ -672,7 +673,7 @@ async function renderHistory() {
     const sels = selections(p);
     const nOk = r ? sels.filter(x => x.win(r)).length : 0;
     h += `<a class="ticket" href="#/match/${esc(p.id)}">
-      <div class="tk-head"><span>${fmtDT(p.ts)}</span>${p.reliability ? `<span class="badge ${p.reliability}">${relTxt[p.reliability] || p.reliability}</span>` : ''}</div>
+      <div class="tk-head"><span>${fmtDT(p.ts)}</span>${p.source === 'market' ? '<span class="badge">📊 prono basé sur les cotes</span>' : p.reliability ? `<span class="badge ${p.reliability}">${relTxt[p.reliability] || p.reliability}</span>` : ''}</div>
       <div class="tk-match"><span>${esc(p.home)}</span><b>${r ? `${r.home} – ${r.away}` : p.result && p.result.void ? 'annulé' : 'vs'}</b><span>${esc(p.away)}</span></div>
       ${sels.map(x => { const st = r ? (x.win(r) ? 'ok' : 'ko') : ''; return `<div class="tk-sel ${st}">
         <div class="grow"><div class="tk-type">${esc(x.type)}</div><div class="tk-label">${esc(x.label)}</div></div>

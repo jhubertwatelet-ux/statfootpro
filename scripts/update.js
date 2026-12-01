@@ -179,7 +179,7 @@ function analysis({ fix, pred, form, rows, h2h, markets, alerts, lineups }) {
   const pct = (x) => Math.round(x * 100) + ' %';
   if (pred) {
     const fav = pred.home > pred.away ? [H_, pred.home] : [A, pred.away];
-    pts.push(`Le modèle voit ${fav[0]} favori (${pct(fav[1])}), nul ${pct(pred.draw)}.`);
+    pts.push(`${pred.source === 'market' ? 'Les bookmakers voient' : 'Le modèle voit'} ${fav[0]} favori (${pct(fav[1])}), nul ${pct(pred.draw)}.`);
   }
   const f5h = form.home5, f5a = form.away5;
   if (f5h && f5a && f5h.n >= 3 && f5a.n >= 3) {
@@ -349,10 +349,10 @@ async function run() {
           }
         } else errs.model = 'équipes de divisions différentes (ou championnat non suivi) : pas de calcul fiable possible, fie-toi aux cotes et aux compos';
       }
-      if (lg.cup && !pred && predictions[f.id] && !predictions[f.id].result) delete predictions[f.id];
 
-      // Prono du modèle : issue la plus probable + score le plus probable cohérent avec cette issue
-      if (pred && matrix) {
+
+      // Prono : issue la plus probable + score le plus probable cohérent avec cette issue
+      const setProno = () => {
         const side = ['home', 'draw', 'away'].reduce((a, k) => (pred[k] > pred[a] ? k : a), 'home');
         let best = null;
         for (let i = 0; i <= 6; i++) for (let j = 0; j <= 6; j++) {
@@ -360,7 +360,8 @@ async function run() {
           if (o === side && (!best || matrix[i][j] > best.p)) best = { s: `${i}-${j}`, p: matrix[i][j] };
         }
         pred.prono = { side, prob: pred[side], score: best.s, scoreProb: best.p };
-      }
+      };
+      if (pred && matrix) setProno();
 
       // Cotes
       let markets = [];
@@ -372,6 +373,30 @@ async function run() {
           o.ev = o.model != null && o.best ? o.model * o.best.price - 1 : null;
         }
       } else errs.odds = oddsEvents.length ? 'Match non trouvé chez les bookmakers' : 'Cotes pas encore relevées';
+
+      // Pas de modèle possible (coupe entre divisions différentes…) : prono tiré des cotes des bookmakers.
+      // On cherche les buts attendus (Poisson) qui reproduisent au mieux le 1N2 et le plus/moins 2,5 du marché.
+      if (!pred && markets.length) {
+        const mh = markets.find(x => x.market === 'h2h');
+        const get = (side) => { const o = mh && mh.outcomes.find(x => x.side === side); return o ? o.marketAvg : null; };
+        const P = { home: get('home'), draw: get('draw'), away: get('away') };
+        const tot = markets.find(x => x.market === 'totals' && x.line === 2.5);
+        const pOver = tot && (tot.outcomes.find(o => o.side === 'over') || {}).marketAvg;
+        if (P.home != null && P.draw != null && P.away != null) {
+          let bestFit = null;
+          for (let lh = 0.2; lh <= 4.01; lh += 0.05) for (let la = 0.2; la <= 4.01; la += 0.05) {
+            const sm = model.summary(model.scoreMatrix(lh, la), lh, la);
+            let err = (sm.home - P.home) ** 2 + (sm.draw - P.draw) ** 2 + (sm.away - P.away) ** 2;
+            if (pOver != null) err += (sm.over25 - pOver) ** 2;
+            if (!bestFit || err < bestFit.err) bestFit = { err, lh, la };
+          }
+          matrix = model.scoreMatrix(bestFit.lh, bestFit.la);
+          pred = { ...model.summary(matrix, bestFit.lh, bestFit.la), reliability: 'marché', source: 'market',
+            reliabilityReason: 'prono basé sur les cotes des bookmakers (pas de calcul propre possible pour ce match)' };
+          setProno();
+          // pas de comparaison modèle/marché ici (ce serait le marché contre lui-même)
+        }
+      }
 
       // Compos officielles : à partir de H-100 min et jusqu'à 3 h après le coup d'envoi
       const prevDetail = readJSON(`match/${f.id}.json`, null);
@@ -447,7 +472,7 @@ async function run() {
 
       // « Pari à prendre » : cote intéressante ET risque limité (critères stricts, jamais une garantie)
       let pick = null;
-      if (pred && f.status === 'NS' && pred.reliability !== 'faible' && alerts.length < 4) {
+      if (pred && pred.source !== 'market' && f.status === 'NS' && pred.reliability !== 'faible' && alerts.length < 4) {
         for (const m of markets) {
           if (!['h2h', 'totals', 'btts', 'double_chance', 'draw_no_bet'].includes(m.market)) continue;
           for (const o of m.outcomes) {
@@ -475,7 +500,7 @@ async function run() {
         const prev = predictions[f.id] || {};
         predictions[f.id] = { ...prev, id: f.id, leagueKey: lg.key, date: f.date, ts: f.ts, home: f.home.name, away: f.away.name,
           model: { home: pred.home, draw: pred.draw, away: pred.away, over25: pred.over25, btts: pred.btts },
-          prono: pred.prono || null,
+          prono: pred.prono || null, source: pred.source || 'model',
           odds: (() => { // cotes Winamax au moment du prono (pour le « ticket »)
             const wx = (mk, side, line) => { const m2 = markets.find(x => x.market === mk && (line == null || x.line === line)); const o = m2 && m2.outcomes.find(x => x.side === side); const b = o && o.books.find(b => b.key === 'winamax_fr'); return b ? b.price : null; };
             const o = { home: wx('h2h', 'home'), draw: wx('h2h', 'draw'), away: wx('h2h', 'away'), over25: wx('totals', 'over', 2.5), under25: wx('totals', 'under', 2.5), bttsYes: wx('btts', 'yes'), bttsNo: wx('btts', 'no') };
