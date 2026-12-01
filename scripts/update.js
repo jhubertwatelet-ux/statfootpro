@@ -28,7 +28,6 @@ const ALL = {
   cdf: { slug: 'fra.coupe_de_france', name: 'Coupe de France', short: 'Coupe de France', emoji: '🏆', cup: true, oddsKey: 'soccer_france_coupe_de_france' },
   facup: { slug: 'eng.fa', name: 'FA Cup (Angleterre)', short: 'FA Cup', emoji: '🏆', cup: true, oddsKey: 'soccer_fa_cup' },
   eflcup: { slug: 'eng.league_cup', name: 'Coupe de la Ligue anglaise', short: 'League Cup', emoji: '🏆', cup: true, oddsKey: 'soccer_england_efl_cup' },
-  copa: { slug: 'esp.copa_del_rey', name: 'Coupe du Roi (Espagne)', short: 'Coupe du Roi', emoji: '🏆', cup: true, oddsKey: 'soccer_spain_copa_del_rey' },
   dfb: { slug: 'ger.dfb_pokal', name: "Coupe d'Allemagne", short: 'DFB-Pokal', emoji: '🏆', cup: true, oddsKey: 'soccer_germany_dfb_pokal' },
   coppa: { slug: 'ita.coppa_italia', name: "Coupe d'Italie", short: 'Coppa Italia', emoji: '🏆', cup: true, oddsKey: 'soccer_italy_coppa_italia' },
 };
