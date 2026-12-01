@@ -57,7 +57,7 @@ function espnStatus(st) {
   if (/POSTPONED/.test(n)) return 'PST';
   if (/CANCEL|ABANDON/.test(n)) return 'CANC';
   if (t.state === 'pre') return 'NS';
-  if (t.state === 'in') return /HALF/.test(n) ? 'HT' : 'LIVE';
+  if (t.state === 'in') return /HALFTIME|HALF_TIME/.test(n) ? 'HT' : 'LIVE';
   if (t.state === 'post') return t.completed ? 'FT' : 'CANC';
   return null;
 }
